@@ -97,7 +97,24 @@ app:
     QUARKUS_OPERATOR_SDK_CONTROLLERS_GARAGEBUCKETACCESSRECONCILER_NAMESPACES: acme,globex
 ```
 
-The RBAC the chart installs stays cluster-wide either way.
+With a namespace list, the chart binds the role of each controller in the listed namespaces only, not cluster-wide. The operator then lacks permissions that it uses:
+
+- Listing its Custom Resources in all namespaces. It does that to refuse a second resource that claims the same Garage cluster, bucket, key or grant.
+- `get` on `namespaces`, to recognize a namespace that is being deleted.
+- Reading a Secret or a referenced resource in a namespace that is not in the list.
+
+To keep them, bind the ClusterRole of each controller to the ServiceAccount of the operator yourself:
+
+```bash
+# The namespace the operator is installed in.
+NAMESPACE=garage-operator
+
+for controller in garagecluster garageclusterconnection garagebucket garageaccesskey garagebucketaccess; do
+  kubectl create clusterrolebinding "garage-operator-${controller}" \
+    --clusterrole="${controller}reconciler-cluster-role" \
+    --serviceaccount="${NAMESPACE}:garage-operator"
+done
+```
 
 ## Upgrading
 
@@ -135,6 +152,8 @@ What the operator itself is allowed to do:
 | `garage.aboutbits.it/*` | all                                                 | Its own Custom Resources, their status and finalizers.                       |
 | `secrets`               | `get`, `list`, `watch`, `create`, `update`, `patch` | Reading admin tokens; writing the credentials Secrets of `GarageAccessKey`s. |
 | `namespaces`            | `get`                                               | Recognizing a namespace that is being deleted.                               |
+
+With a namespace list, the chart grants these permissions in the listed namespaces only, see [Watching selected namespaces](#watching-selected-namespaces).
 
 The secret half of an access key only ever ends up in the `GarageAccessKey`'s own Secret, never in a status or a log line.
 

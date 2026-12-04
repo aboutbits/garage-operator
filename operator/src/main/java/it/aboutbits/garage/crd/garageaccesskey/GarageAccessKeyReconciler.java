@@ -71,7 +71,7 @@ public class GarageAccessKeyReconciler
     /// Restricted to the operator's `managed-by` label, so not every Secret in the cluster is cached.
     @Override
     public List<EventSource<?, GarageAccessKey>> prepareEventSources(EventSourceContext<GarageAccessKey> context) {
-        var secretEventSource = new InformerEventSource<>(
+        var secretEventSource = new InformerEventSource<Secret, GarageAccessKey>(
                 InformerEventSourceConfiguration.from(Secret.class, GarageAccessKey.class)
                         .withName("secret")
                         .withLabelSelector("%s=%s".formatted(
@@ -80,8 +80,7 @@ public class GarageAccessKeyReconciler
                         ))
                         .withSecondaryToPrimaryMapper(Mappers.fromOwnerReferences(GarageAccessKey.class))
                         .withNamespacesInheritedFromController()
-                        .build(),
-                context
+                        .build()
         );
 
         return List.of(secretEventSource);

@@ -1,7 +1,5 @@
 package it.aboutbits.garage.helm;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
 import io.fabric8.kubernetes.api.model.ConfigBuilder;
 import io.fabric8.kubernetes.api.model.LocalObjectReference;
 import io.fabric8.kubernetes.api.model.Volume;
@@ -18,6 +16,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -147,13 +147,13 @@ class HelmTest {
                     listValue
             ));
 
-            assertThat(schemaProperty.path("type").asText())
+            assertThat(schemaProperty.path("type").asString())
                     .withFailMessage("app.%s should be typed as an array in values.schema.json", listValue)
                     .isEqualTo("array");
 
             // A value that `src/main/helm/values.yaml` provides loses the description of its
             // `quarkus.helm.values` entry, so the description has to come from the schema.
-            assertThat(schemaProperty.path("description").asText())
+            assertThat(schemaProperty.path("description").asString())
                     .withFailMessage("app.%s should have a description in values.schema.json", listValue)
                     .isNotBlank();
         }
@@ -180,7 +180,6 @@ class HelmTest {
 
         // ./templates/
         assertThat(chartPath.resolve("templates/clusterrole.yaml")).exists();
-        assertThat(chartPath.resolve("templates/clusterrolebinding.yaml")).exists();
         assertThat(chartPath.resolve("templates/deployment.yaml")).exists();
         assertThat(chartPath.resolve("templates/rolebinding.yaml")).exists();
         assertThat(chartPath.resolve("templates/service.yaml")).exists();
