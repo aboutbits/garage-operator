@@ -28,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -121,18 +122,18 @@ public class GarageAccessKeyReconciler
                     ));
 
             return UpdateControl.patchStatus(resource)
-                    .rescheduleAfter(RETRY_SECONDS, TimeUnit.SECONDS);
+                    .rescheduleAfter(RETRY);
         }
 
         var garageClusterConnection = garageClusterConnectionOptional.get();
 
         try {
-            return reconcile(
+            return reconcileAccessKey(
                     garageClusterConnection,
                     resource,
                     status
             );
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return handleError(
                     resource,
                     status,
@@ -167,7 +168,7 @@ public class GarageAccessKeyReconciler
             context.getClient().resource(resource).patchStatus();
 
             return DeleteControl.noFinalizerRemoval()
-                    .rescheduleAfter(100, TimeUnit.MILLISECONDS);
+                    .rescheduleAfter(Duration.ofMillis(100));
         }
 
         // Never reached the backend: delete directly, even if the GarageClusterConnection is missing.
@@ -238,7 +239,7 @@ public class GarageAccessKeyReconciler
             );
 
             return DeleteControl.defaultDelete();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             log.error(
                     "Failed to delete GarageAccessKey [resource=%s/%s, spec.name=%s]".formatted(
                             namespace,
@@ -262,7 +263,7 @@ public class GarageAccessKeyReconciler
         return new GarageAccessKeyStatus();
     }
 
-    private UpdateControl<GarageAccessKey> reconcile(
+    private UpdateControl<GarageAccessKey> reconcileAccessKey(
             GarageClusterConnection garageClusterConnection,
             GarageAccessKey resource,
             GarageAccessKeyStatus status
@@ -447,7 +448,7 @@ public class GarageAccessKeyReconciler
         return "Credentials written to Secret %s".formatted(secretName);
     }
 
-    private String secretName(GarageAccessKey resource) {
+    private static String secretName(GarageAccessKey resource) {
         var secretName = resource.getSpec().getSecretName();
 
         return secretName == null

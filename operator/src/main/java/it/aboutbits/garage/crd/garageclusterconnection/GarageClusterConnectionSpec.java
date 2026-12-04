@@ -24,7 +24,7 @@ public class GarageClusterConnectionSpec {
     )
     private String adminEndpoint = "";
 
-    /// The Garage Helm chart's `Opaque` Secret `<release>-garage`, with the key `admin_token`.
+    /// The Garage Helm chart's `Opaque` Secret, e.g. `my-release-garage`, with the key `admin_token`.
     @Required
     private SecretKeyRef adminSecretRef = new SecretKeyRef();
 }

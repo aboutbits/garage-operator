@@ -55,7 +55,9 @@ When in doubt about a pattern, look there first.
 
 ## 📐 Conventions
 
-- **Code style**: the shared AboutBits Checkstyle config, and JSpecify `@NullMarked` checked by NullAway.
+- **Code style**: Error Prone with the checks in [`errorprone.args`](./errorprone.args), JSpecify `@NullMarked` checked by
+  NullAway, and the `javac` lint and doclint categories in [`build.gradle.kts`](./build.gradle.kts). Every warning fails
+  the build.
 - **Message keys**: in a log or an error message, the key in the brackets is the path of the field in the CRD for a
   value from the CRD, for example `spec.name` and `status.phase`. For any other value, it is the name of the variable
   or of the method, in camelCase, for example `bucketId`. A reference to one object is `key=namespace/name`, for example
@@ -75,9 +77,8 @@ The [`Makefile`](./Makefile) holds the common commands:
 - **Build**: `make install`
 - **Run in dev mode**, against a throwaway K3s cluster and Garage node: `make run`
 - **Run the tests**: `make test`
-- **Run Checkstyle**: `./gradlew checkstyleMain checkstyleTest`. It needs GitHub Packages credentials, see the
-  [`README.md`](./README.md).
-- **Lint** the code with Checkstyle and the Markdown files with rumdl: `make lint`; fix the Markdown files: `make lint-fix`
+- **Check the code style**: `./gradlew compileJava compileTestJava`. The checks run in the compiler.
+- **Lint** the Markdown files with rumdl: `make lint`; fix them: `make lint-fix`
 
 ## 🧩 Automation Skills
 

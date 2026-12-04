@@ -19,7 +19,7 @@ public class GarageClusterSpec {
     )
     private String adminEndpoint = "";
 
-    /// The chart's `Opaque` Secret, i.e. `{name: <release>-garage, key: admin_token}`.
+    /// The chart's `Opaque` Secret, e.g. `{name: my-release-garage, key: admin_token}`.
     /// The key has to be spelled out: the CRD schema carries no defaults.
     @Required
     private SecretKeyRef adminSecretRef = new SecretKeyRef();

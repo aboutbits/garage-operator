@@ -24,7 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 import static it.aboutbits.garage._support.testdata.base.TestUtil.AWAIT_SECONDS;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.awaitPhase;
@@ -76,8 +76,8 @@ class GarageClusterConnectionReconcilerTest {
 
     @BeforeEach
     void setUp() {
-        await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                .pollInterval(500, TimeUnit.MILLISECONDS)
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(500))
                 .ignoreExceptions()
                 .until(() -> garageAdminApi().getClusterStatus().nodes().size() == 1);
 

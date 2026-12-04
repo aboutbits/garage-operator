@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -89,18 +90,18 @@ public class GarageBucketReconciler
                     ));
 
             return UpdateControl.patchStatus(resource)
-                    .rescheduleAfter(RETRY_SECONDS, TimeUnit.SECONDS);
+                    .rescheduleAfter(RETRY);
         }
 
         var garageClusterConnection = garageClusterConnectionOptional.get();
 
         try {
-            return reconcile(
+            return reconcileBucket(
                     garageClusterConnection,
                     resource,
                     status
             );
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return handleError(
                     resource,
                     status,
@@ -139,7 +140,7 @@ public class GarageBucketReconciler
             context.getClient().resource(resource).patchStatus();
 
             return DeleteControl.noFinalizerRemoval()
-                    .rescheduleAfter(100, TimeUnit.MILLISECONDS);
+                    .rescheduleAfter(Duration.ofMillis(100));
         }
 
         if (spec.getReclaimPolicy() == ReclaimPolicy.RETAIN) {
@@ -214,7 +215,7 @@ public class GarageBucketReconciler
             );
 
             return DeleteControl.defaultDelete();
-        } catch (BucketNotEmptyException e) {
+        } catch (BucketNotEmptyException _) {
             // Keep the finalizer with a visible message on purpose: emptying the bucket must be a decision.
             log.error(
                     "Refusing to delete a GarageBucket that still holds objects [resource={}/{}, spec.name={}]",
@@ -229,7 +230,7 @@ public class GarageBucketReconciler
                     context,
                     "Deletion failed: the bucket still holds objects. Empty it, or set reclaimPolicy to Retain to release the resource without deleting it."
             );
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             log.error(
                     "Failed to delete GarageBucket [resource=%s/%s, spec.name=%s]".formatted(
                             namespace,
@@ -253,7 +254,7 @@ public class GarageBucketReconciler
         return new GarageBucketStatus();
     }
 
-    private UpdateControl<GarageBucket> reconcile(
+    private UpdateControl<GarageBucket> reconcileBucket(
             GarageClusterConnection garageClusterConnection,
             GarageBucket resource,
             GarageBucketStatus status

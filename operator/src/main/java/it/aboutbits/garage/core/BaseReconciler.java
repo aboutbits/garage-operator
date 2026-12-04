@@ -10,18 +10,18 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @NullMarked
 public abstract class BaseReconciler<CR extends CustomResource<?, S> & Named, S extends CRStatus> {
     /// Bounds how long backend drift, which Kubernetes sees no events for, goes unnoticed.
     public static final long RESYNC_INTERVAL_MINUTES = 10;
-    public static final long RETRY_SECONDS = 60;
+    public static final Duration RETRY = Duration.ofSeconds(60);
 
     protected abstract S newStatus();
 
@@ -151,7 +151,7 @@ public abstract class BaseReconciler<CR extends CustomResource<?, S> & Named, S 
                 .setMessage(exception.getMessage());
 
         return UpdateControl.patchStatus(resource)
-                .rescheduleAfter(RETRY_SECONDS, TimeUnit.SECONDS);
+                .rescheduleAfter(RETRY);
     }
 
     protected DeleteControl failCleanup(
@@ -165,6 +165,6 @@ public abstract class BaseReconciler<CR extends CustomResource<?, S> & Named, S 
         context.getClient().resource(resource).patchStatus();
 
         return DeleteControl.noFinalizerRemoval()
-                .rescheduleAfter(RETRY_SECONDS, TimeUnit.SECONDS);
+                .rescheduleAfter(RETRY);
     }
 }

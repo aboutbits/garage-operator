@@ -28,7 +28,7 @@ class KubernetesServiceTest {
     private static final String SECRET_KEY = "admin_token";
 
     @SuppressWarnings("NullAway.Init")
-    static KubernetesClient client;
+    KubernetesClient client;
 
     private final KubernetesService kubernetesService = new KubernetesService();
 
@@ -51,7 +51,7 @@ class KubernetesServiceTest {
         return secretKeyRef;
     }
 
-    private static void givenSecret(
+    private void givenSecret(
             String namespace,
             String type,
             @Nullable Map<String, String> data

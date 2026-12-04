@@ -59,8 +59,16 @@ The chart's own `bootstrap` option (one bucket and one key on first boot) is a t
 ### Helm Chart
 
 ```bash
+helm install garage-operator oci://ghcr.io/aboutbits/helm-charts/garage-operator --version 0.2.0
+```
+
+Alternatively, install the Helm chart from the release asset:
+
+```bash
 helm install garage-operator https://github.com/aboutbits/garage-operator/releases/download/v0.2.0/garage-operator-0.2.0.tgz
 ```
+
+Releases up to 0.2.0 have the chart as a release asset only.
 
 With the Helm chart, the Custom Resource Definitions (CRDs) are installed automatically on the first install. However, if you deploy the operator directly from the OCI image, the CRDs are not automatically applied and must be installed separately. The CRD manifests are attached to every
 [release](https://github.com/aboutbits/garage-operator/releases/latest).
@@ -130,7 +138,7 @@ for crd in garageclusters garageclusterconnections garagebuckets garageaccesskey
     -f "https://github.com/aboutbits/garage-operator/releases/download/v${VERSION}/${crd}.garage.aboutbits.it-v1.yml"
 done
 
-helm upgrade garage-operator "https://github.com/aboutbits/garage-operator/releases/download/v${VERSION}/garage-operator-${VERSION}.tgz"
+helm upgrade garage-operator oci://ghcr.io/aboutbits/helm-charts/garage-operator --version "${VERSION}"
 ```
 
 The operator Deployment uses the `Recreate` strategy, so there is a short gap without an operator during the upgrade. Nothing is lost in that gap: changes made in the meantime are reconciled as soon as the new Pod is up.
@@ -348,23 +356,7 @@ To build the project, the following prerequisites must be met:
 
 ### Setup
 
-To get started, you first need to configure the GitHub Gradle Packages registry to be able to pull the
-[AboutBits Java Checkstyle Config](https://github.com/aboutbits/java-checkstyle-config) from the GitHub Packages registry.
-
-Follow <https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-gradle-registry>  
-The guide basically tells you to click on `Generate new token (classic)` on <https://github.com/settings/tokens>, add the permission `read:packages` and copy the token which we need below.
-
-If it does not exist yet, create a file `~/.gradle/gradle.properties` in your home directory and add the following lines.
-
-```properties
-gpr.user=<your_github_user>
-# The token generated above
-gpr.key=<your_github_token>
-```
-
-Alternatively, set the environment variables `GITHUB_USER_NAME` and `GITHUB_ACCESS_TOKEN`.
-
-Then call:
+Build the project with:
 
 ```bash
 make init
@@ -374,7 +366,7 @@ make init
 ./gradlew --console=colored :operator:quarkusBuild
 ```
 
-Enable the Git pre-commit hook, which runs the linters before each commit:
+Enable the Git pre-commit hook, which runs the linters and compiles the Java sources before each commit:
 
 ```bash
 git config core.hooksPath .githooks
