@@ -99,22 +99,20 @@ public class GarageBucketAccessReconciler
                 .map(ResourceID::fromResource)
                 .collect(Collectors.toSet());
 
-        var bucketEventSource = new InformerEventSource<>(
+        var bucketEventSource = new InformerEventSource<GarageBucket, GarageBucketAccess>(
                 InformerEventSourceConfiguration.from(GarageBucket.class, GarageBucketAccess.class)
                         .withName("bucket")
                         .withSecondaryToPrimaryMapper(bucketToBucketAccessMapper)
                         .withNamespacesInheritedFromController()
-                        .build(),
-                context
+                        .build()
         );
 
-        var accessKeyEventSource = new InformerEventSource<>(
+        var accessKeyEventSource = new InformerEventSource<GarageAccessKey, GarageBucketAccess>(
                 InformerEventSourceConfiguration.from(GarageAccessKey.class, GarageBucketAccess.class)
                         .withName("accesskey")
                         .withSecondaryToPrimaryMapper(accessKeyToBucketAccessMapper)
                         .withNamespacesInheritedFromController()
-                        .build(),
-                context
+                        .build()
         );
 
         return List.of(bucketEventSource, accessKeyEventSource);

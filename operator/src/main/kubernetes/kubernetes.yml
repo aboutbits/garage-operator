@@ -15,9 +15,6 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-      # The `[~]` placeholders are required, see operator/src/main/helm/values.yaml for the reason.
-      imagePullSecrets: [~]
-      volumes: [~]
       containers:
         # The name must match `quarkus.kubernetes.name`, otherwise Dekorate adds a second container.
         - name: garage-operator
@@ -26,4 +23,3 @@ spec:
             capabilities:
               drop:
                 - ALL
-          volumeMounts: [~]
