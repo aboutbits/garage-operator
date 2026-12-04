@@ -18,4 +18,5 @@ jobs:
   test:
     name: Tests
     uses: ./.github/workflows/test.yml
-    secrets: inherit
+    secrets:
+      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}

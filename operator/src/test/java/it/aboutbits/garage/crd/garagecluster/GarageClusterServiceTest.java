@@ -85,6 +85,7 @@ class GarageClusterServiceTest {
             givenGarageClusters(garageCluster);
         }
 
+        // Safe: a mock of a generic interface has no type arguments to get wrong
         @SuppressWarnings("unchecked")
         private void givenGarageClusters(GarageCluster... garageClusters) {
             MixedOperation<GarageCluster, KubernetesResourceList<GarageCluster>, Resource<GarageCluster>> operation =

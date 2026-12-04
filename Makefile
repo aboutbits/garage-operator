@@ -17,7 +17,6 @@ test:
 ### UTILITIES
 
 lint:
-	./gradlew --console=colored checkstyleMain checkstyleTest
 	rumdl check .
 
 lint-fix:

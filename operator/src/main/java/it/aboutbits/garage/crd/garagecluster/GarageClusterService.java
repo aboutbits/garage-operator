@@ -121,7 +121,7 @@ public class GarageClusterService {
         }
     }
 
-    private LayoutReconcileResult applyRole(
+    private static LayoutReconcileResult applyRole(
             GarageAdminApi garageAdminApi,
             String nodeId,
             NodeAssignedRole desiredRole

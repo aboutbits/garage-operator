@@ -75,12 +75,6 @@ public class GarageAdminClientFactory {
         );
     }
 
-    @PreDestroy
-    void closeAll() {
-        clients.values().forEach(this::close);
-        clients.clear();
-    }
-
     /// Uncached; the caller owns the client and has to close it.
     public GarageAdminApi create(
             URI adminEndpoint,
@@ -95,7 +89,13 @@ public class GarageAdminClientFactory {
                 .build(GarageAdminApi.class);
     }
 
-    private void close(GarageAdminApi garageAdminApi) {
+    @PreDestroy
+    void closeAll() {
+        clients.values().forEach(GarageAdminClientFactory::close);
+        clients.clear();
+    }
+
+    private static void close(GarageAdminApi garageAdminApi) {
         if (garageAdminApi instanceof Closeable closeable) {
             try {
                 closeable.close();
@@ -105,7 +105,7 @@ public class GarageAdminClientFactory {
         }
     }
 
-    private URI parseEndpoint(
+    private static URI parseEndpoint(
             String adminEndpoint,
             SecretKeyRef adminSecretRef,
             String defaultNamespace

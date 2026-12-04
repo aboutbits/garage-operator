@@ -31,6 +31,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
@@ -38,7 +39,7 @@ import java.util.concurrent.TimeUnit;
 
 import static it.aboutbits.garage._support.testdata.base.TestUtil.AWAIT_SECONDS;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.awaitPhase;
-import static it.aboutbits.garage.core.BaseReconciler.RETRY_SECONDS;
+import static it.aboutbits.garage.core.BaseReconciler.RETRY;
 import static it.aboutbits.garage.crd.garageaccesskey.GarageAccessKeyReconciler.SECRET_DATA_ACCESS_KEY_ID;
 import static it.aboutbits.garage.crd.garageaccesskey.GarageAccessKeyReconciler.SECRET_DATA_SECRET_ACCESS_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,8 +88,8 @@ class GarageAccessKeyReconcilerTest {
 
     @BeforeEach
     void setUp() {
-        await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                .pollInterval(500, TimeUnit.MILLISECONDS)
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(500))
                 .ignoreExceptions()
                 .until(() -> garageAdminApi().getClusterStatus().nodes().size() == 1);
 
@@ -263,8 +264,8 @@ class GarageAccessKeyReconcilerTest {
             // Nothing else changes: the watch on the Secret alone has to trigger the rebuild, well
             // before the periodic reconciliation would, and with the very same credentials rather
             // than rotated ones. A new UID proves it really is a new Secret.
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .untilAsserted(() -> {
                         var rebuilt = requireSecret(secretName);
 
@@ -307,8 +308,8 @@ class GarageAccessKeyReconcilerTest {
                     .serverSideApply();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .untilAsserted(() -> {
                         assertThat(decode(requireSecret(secretName), SECRET_DATA_SECRET_ACCESS_KEY))
                                 .isEqualTo(originalSecretAccessKey);
@@ -416,8 +417,8 @@ class GarageAccessKeyReconcilerTest {
             });
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .untilAsserted(() -> assertThat(requireSecret(secretName).getMetadata().getLabels())
                             .containsEntry(KubernetesService.LABEL_MANAGED_BY, KubernetesService.LABEL_MANAGED_BY_VALUE));
 
@@ -428,8 +429,8 @@ class GarageAccessKeyReconcilerTest {
 
             // then
             // Well before the periodic reconciliation: the label puts the Secret back under watch.
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .untilAsserted(() -> assertThat(requireSecret(secretName).getMetadata().getUid())
                             .isNotEqualTo(relabeled.getMetadata().getUid()));
         }
@@ -540,8 +541,8 @@ class GarageAccessKeyReconcilerTest {
             // then
             var reconciled = awaitPhase(kubernetesClient, revoked, CRPhase.READY);
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .untilAsserted(() -> assertThat(
                             garageAdminApi().getKeyInfo(
                                     Objects.requireNonNull(reconciled.getStatus().getAccessKeyId()),
@@ -580,8 +581,8 @@ class GarageAccessKeyReconcilerTest {
                     .noneSatisfy(key -> assertThat(key.name()).isEqualTo("test-deleted-key"));
 
             // The Secret is garbage-collected by Kubernetes through its owner reference.
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> secret(secretName) == null);
         }
 
@@ -640,8 +641,8 @@ class GarageAccessKeyReconcilerTest {
             resource.delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
         }
     }
@@ -1092,8 +1093,8 @@ class GarageAccessKeyReconcilerTest {
                     .delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> kubernetesClient.namespaces().withName(namespace).get() == null);
 
             // Released without the backend: nothing could delete the key without its connection.
@@ -1123,8 +1124,8 @@ class GarageAccessKeyReconcilerTest {
 
             garageClusterConnection.delete();
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> garageClusterConnection.get() == null);
 
             var resource = kubernetesClient.resources(GarageAccessKey.class)
@@ -1158,8 +1159,8 @@ class GarageAccessKeyReconcilerTest {
 
             // then
             // The GarageAccessKey does not watch its GarageClusterConnection, so only the retry of the cleanup notices it.
-            await().atMost(RETRY_SECONDS + AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(RETRY.plusSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
 
             assertThat(garageAdminApi().listKeys())
@@ -1174,8 +1175,8 @@ class GarageAccessKeyReconcilerTest {
 
         resource.delete();
 
-        await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                .pollInterval(500, TimeUnit.MILLISECONDS)
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(500))
                 .until(() -> resource.get() == null);
     }
 

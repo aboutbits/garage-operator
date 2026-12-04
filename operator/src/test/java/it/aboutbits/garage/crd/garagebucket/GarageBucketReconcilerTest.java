@@ -41,13 +41,14 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import static it.aboutbits.garage._support.testdata.base.TestUtil.AWAIT_SECONDS;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.awaitPhase;
-import static it.aboutbits.garage.core.BaseReconciler.RETRY_SECONDS;
+import static it.aboutbits.garage.core.BaseReconciler.RETRY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
@@ -102,8 +103,8 @@ class GarageBucketReconcilerTest {
 
     @BeforeEach
     void setUp() {
-        await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                .pollInterval(500, TimeUnit.MILLISECONDS)
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(500))
                 .ignoreExceptions()
                 .until(() -> garageAdminApi().getClusterStatus().nodes().size() == 1);
 
@@ -480,8 +481,8 @@ class GarageBucketReconcilerTest {
                 });
 
                 // then
-                await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                        .pollInterval(500, TimeUnit.MILLISECONDS)
+                await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                        .pollInterval(Duration.ofMillis(500))
                         .until(() -> resource.get() == null);
 
                 assertThat(bucketExists("test-full-bucket")).isTrue();
@@ -514,8 +515,8 @@ class GarageBucketReconcilerTest {
 
             garageClusterConnection.delete();
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> garageClusterConnection.get() == null);
 
             var resource = kubernetesClient.resources(GarageBucket.class)
@@ -548,8 +549,8 @@ class GarageBucketReconcilerTest {
 
             // then
             // The GarageBucket does not watch its GarageClusterConnection, so only the retry of the cleanup notices it.
-            await().atMost(RETRY_SECONDS + AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(RETRY.plusSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
 
             assertThat(bucketExists("test-orphaned-bucket")).isFalse();
@@ -584,8 +585,8 @@ class GarageBucketReconcilerTest {
             resource.delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
         }
     }
@@ -632,8 +633,8 @@ class GarageBucketReconcilerTest {
                     .delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> kubernetesClient.namespaces().withName(namespace).get() == null);
 
             // Released without the backend: nothing could delete the bucket without its connection.
@@ -791,8 +792,8 @@ class GarageBucketReconcilerTest {
             resource.delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
 
             assertThat(bucketExists("test-shared-bucket")).isTrue();

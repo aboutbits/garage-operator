@@ -140,7 +140,7 @@ public final class KubernetesService {
         return true;
     }
 
-    private @Nullable Secret getOwnedSecret(
+    private static @Nullable Secret getOwnedSecret(
             KubernetesClient kubernetesClient,
             HasMetadata owner,
             String secretName
@@ -162,14 +162,14 @@ public final class KubernetesService {
         return existing;
     }
 
-    private boolean hasManagedByLabel(Secret secret) {
+    private static boolean hasManagedByLabel(Secret secret) {
         var labels = secret.getMetadata().getLabels();
 
-        return labels != null && LABEL_MANAGED_BY_VALUE.equals(labels.get(LABEL_MANAGED_BY));
+        return labels != null && Objects.equals(labels.get(LABEL_MANAGED_BY), LABEL_MANAGED_BY_VALUE);
     }
 
     /// Only the keys the operator writes: server-side apply keeps keys added by hand, so they must not count as drift.
-    private boolean isUpToDate(
+    private static boolean isUpToDate(
             Secret secret,
             Map<String, String> data
     ) {
@@ -186,7 +186,7 @@ public final class KubernetesService {
         });
     }
 
-    private boolean isOwnedBy(
+    private static boolean isOwnedBy(
             Secret secret,
             HasMetadata owner
     ) {
@@ -198,7 +198,7 @@ public final class KubernetesService {
                 );
     }
 
-    private String getSecretNamespaceOrDefault(
+    private static String getSecretNamespaceOrDefault(
             ResourceRef secretRef,
             String defaultNamespace
     ) {
@@ -207,7 +207,7 @@ public final class KubernetesService {
                 : defaultNamespace;
     }
 
-    private Secret getSecret(
+    private static Secret getSecret(
             KubernetesClient kubernetesClient,
             String secretNamespace,
             String secretName
@@ -227,7 +227,7 @@ public final class KubernetesService {
         return secret;
     }
 
-    private void requireSecretType(
+    private static void requireSecretType(
             Secret secret,
             String expectedType,
             String secretNamespace,
@@ -245,7 +245,7 @@ public final class KubernetesService {
         }
     }
 
-    private Map<String, String> requireSecretData(
+    private static Map<String, String> requireSecretData(
             Secret secret,
             String secretNamespace,
             String secretName
@@ -262,7 +262,7 @@ public final class KubernetesService {
         return data;
     }
 
-    private String decode(String base64Value) {
+    private static String decode(String base64Value) {
         return new String(
                 Base64.getDecoder().decode(base64Value),
                 Charset.defaultCharset()
