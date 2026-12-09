@@ -75,8 +75,7 @@ subprojects {
          */
         // https://mvnrepository.com/artifact/io.quarkus.platform/quarkus-bom
         implementation(enforcedPlatform("${quarkusPlatformGroupId}:${quarkusPlatformArtifactId}:${quarkusPlatformVersion}"))
-        // https://mvnrepository.com/artifact/io.quarkus.platform/quarkus-operator-sdk-bom
-        implementation(enforcedPlatform("${quarkusPlatformGroupId}:quarkus-operator-sdk-bom:${quarkusPlatformVersion}"))
+        implementation(enforcedPlatform(rootProject.libs.quarkus.operator.sdk.bom))
 
         /**
          * NullAway
