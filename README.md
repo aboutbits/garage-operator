@@ -97,13 +97,12 @@ app:
     QUARKUS_OPERATOR_SDK_CONTROLLERS_GARAGEBUCKETACCESSRECONCILER_NAMESPACES: acme,globex
 ```
 
-With a namespace list, the chart binds the role of each controller in the listed namespaces only, not cluster-wide. The operator then lacks permissions that it uses:
+With a namespace list, the chart binds the role of each controller in the listed namespaces only, not cluster-wide. The operator needs permissions that such a binding cannot grant:
 
 - Listing its Custom Resources in all namespaces. It does that to refuse a second resource that claims the same Garage cluster, bucket, key or grant.
-- `get` on `namespaces`, to recognize a namespace that is being deleted.
 - Reading a Secret or a referenced resource in a namespace that is not in the list.
 
-To keep them, bind the ClusterRole of each controller to the ServiceAccount of the operator yourself:
+Without them, every `GarageCluster` and every `GarageBucketAccess` fails with a 403 error, because both list their kind in all namespaces on every reconcile. A `GarageBucket` or a `GarageAccessKey` whose name already exists in Garage cannot be adopted either. A namespace list therefore requires that you bind the ClusterRole of each controller to the ServiceAccount of the operator yourself:
 
 ```bash
 # The namespace the operator is installed in.
@@ -115,6 +114,8 @@ for controller in garagecluster garageclusterconnection garagebucket garageacces
     --serviceaccount="${NAMESPACE}:garage-operator"
 done
 ```
+
+The same applies to `JOSDK_WATCH_CURRENT`, which restricts a controller to the namespace of the release.
 
 ## Upgrading
 
@@ -132,6 +133,8 @@ done
 
 helm upgrade garage-operator "https://github.com/aboutbits/garage-operator/releases/download/v${VERSION}/garage-operator-${VERSION}.tgz"
 ```
+
+**From 0.2.0 with a namespace list:** up to 0.2.0, the chart bound the roles cluster-wide. Create the ClusterRoleBindings of [Watching selected namespaces](#watching-selected-namespaces) before the upgrade, otherwise the operator loses these permissions.
 
 The operator Deployment uses the `Recreate` strategy, so there is a short gap without an operator during the upgrade. Nothing is lost in that gap: changes made in the meantime are reconciled as soon as the new Pod is up.
 

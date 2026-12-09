@@ -1,11 +1,16 @@
 package it.aboutbits.garage.helm;
 
 import io.fabric8.kubernetes.api.model.ConfigBuilder;
+import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.LocalObjectReference;
+import io.fabric8.kubernetes.api.model.ServiceAccount;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
 import io.fabric8.kubernetes.api.model.apiextensions.v1.CustomResourceDefinition;
 import io.fabric8.kubernetes.api.model.apps.Deployment;
+import io.fabric8.kubernetes.api.model.rbac.ClusterRoleBinding;
+import io.fabric8.kubernetes.api.model.rbac.RoleBinding;
+import io.fabric8.kubernetes.api.model.rbac.Subject;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.utils.Serialization;
 import io.quarkus.test.junit.QuarkusTest;
@@ -27,6 +32,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -58,6 +64,8 @@ class HelmTest {
             "garagecluster", "garageclusters",
             "garageclusterconnection", "garageclusterconnections"
     );
+
+    private static final String RELEASE_NAMESPACE = "garage-operator-system";
 
     private final String chartName;
     /// Dekorate uses this value for the Deployment name and for the container name.
@@ -121,7 +129,7 @@ class HelmTest {
         Objects.requireNonNull(appValues, "appValues should not be null");
         assertThat(appValues.get("image")).isNotNull();
 
-        // The list values must default to a real empty list, not to `- {}`.
+        // The list values must default to a real empty list.
         // `operator/src/main/helm/values.yaml` provides these defaults.
         for (var listValue : LIST_VALUES) {
             assertThat(appValues.get(listValue))
@@ -151,8 +159,7 @@ class HelmTest {
                     .withFailMessage("app.%s should be typed as an array in values.schema.json", listValue)
                     .isEqualTo("array");
 
-            // A value that `src/main/helm/values.yaml` provides loses the description of its
-            // `quarkus.helm.values` entry, so the description has to come from the schema.
+            // These values have no `quarkus.helm.values` entry, so the description has to come from the schema.
             assertThat(schemaProperty.path("description").asString())
                     .withFailMessage("app.%s should have a description in values.schema.json", listValue)
                     .isNotBlank();
@@ -392,9 +399,87 @@ class HelmTest {
         assertThat(stoppedDeployment.getSpec().getReplicas()).isZero();
     }
 
+    @Test
+    @DisplayName("When the chart is rendered with the default values, every controller role should be bound cluster-wide")
+    void helmTemplate_bindsControllerRolesClusterWide() {
+        // when
+        var items = render("rbac-default-render-test", "--namespace", RELEASE_NAMESPACE);
+
+        // then
+        var operator = operatorSubject(items);
+        var bindings = itemsOf(items, ClusterRoleBinding.class);
+
+        // Without these bindings the operator has no permissions at all, and its Pod still starts.
+        for (var crdName : CRD_NAMES.keySet()) {
+            var clusterRole = crdName + "reconciler-cluster-role";
+
+            assertThat(bindings)
+                    .filteredOn(binding -> clusterRole.equals(binding.getRoleRef().getName()))
+                    .withFailMessage("The chart must bind %s cluster-wide", clusterRole)
+                    .singleElement()
+                    .satisfies(binding -> {
+                        assertThat(binding.getRoleRef().getKind()).isEqualTo("ClusterRole");
+                        assertThat(binding.getSubjects()).containsExactly(operator);
+                    });
+        }
+    }
+
+    @Test
+    @DisplayName("When the chart is rendered with a namespace list, every controller role should be bound in the listed namespaces only")
+    void helmTemplate_bindsControllerRolesInListedNamespaces() {
+        // given
+        var args = new ArrayList<>(List.of("--namespace", RELEASE_NAMESPACE));
+
+        for (var crdName : CRD_NAMES.keySet()) {
+            args.add("--set-string");
+            // Helm splits a `--set` value at a comma, unless it is escaped.
+            args.add("%s.envs.QUARKUS_OPERATOR_SDK_CONTROLLERS_%sRECONCILER_NAMESPACES=acme\\,globex".formatted(
+                    rootValuesAlias,
+                    crdName.toUpperCase(Locale.ROOT)
+            ));
+        }
+
+        // when
+        var items = render("rbac-namespaces-render-test", args.toArray(String[]::new));
+
+        // then
+        var operator = operatorSubject(items);
+        var bindings = itemsOf(items, RoleBinding.class);
+
+        for (var crdName : CRD_NAMES.keySet()) {
+            var clusterRole = crdName + "reconciler-cluster-role";
+
+            assertThat(bindings)
+                    .filteredOn(binding -> clusterRole.equals(binding.getRoleRef().getName()))
+                    .allSatisfy(binding -> {
+                        assertThat(binding.getRoleRef().getKind()).isEqualTo("ClusterRole");
+                        assertThat(binding.getSubjects()).containsExactly(operator);
+                    })
+                    .extracting(binding -> binding.getMetadata().getNamespace())
+                    .containsExactlyInAnyOrder("acme", "globex");
+        }
+
+        // The README tells the administrator to create the cluster-wide bindings for this mode.
+        assertThat(itemsOf(items, ClusterRoleBinding.class)).isEmpty();
+    }
+
     /// Renders the chart with `helm template` and returns its only Deployment.
-    /// `helm template` needs no cluster, and it validates the values against values.schema.json.
     private Deployment renderDeployment(
+            String releaseName,
+            String... args
+    ) {
+        var deployments = itemsOf(render(releaseName, args), Deployment.class);
+
+        assertThat(deployments)
+                .withFailMessage("The rendered chart must contain exactly one Deployment")
+                .hasSize(1);
+
+        return deployments.getFirst();
+    }
+
+    /// Renders the chart with `helm template` and returns all rendered items.
+    /// `helm template` needs no cluster, and it validates the values against values.schema.json.
+    private List<HasMetadata> render(
             String releaseName,
             String... args
     ) {
@@ -429,20 +514,29 @@ class HelmTest {
                 .withFailMessage("Helm template failed, see the logged error output")
                 .isZero();
 
-        var deployments = kubernetesClient.load(new ByteArrayInputStream(
+        return kubernetesClient.load(new ByteArrayInputStream(
                         renderedOutput.toString().getBytes(StandardCharsets.UTF_8)
                 ))
-                .items()
-                .stream()
-                .filter(Deployment.class::isInstance)
-                .map(Deployment.class::cast)
+                .items();
+    }
+
+    private static <T extends HasMetadata> List<T> itemsOf(
+            List<HasMetadata> items,
+            Class<T> type
+    ) {
+        return items.stream()
+                .filter(type::isInstance)
+                .map(type::cast)
                 .toList();
+    }
 
-        assertThat(deployments)
-                .withFailMessage("The rendered chart must contain exactly one Deployment:%n%s", renderedOutput)
-                .hasSize(1);
+    /// The ServiceAccount of the operator, as the subject of a binding.
+    private static Subject operatorSubject(List<HasMetadata> items) {
+        var serviceAccounts = itemsOf(items, ServiceAccount.class);
 
-        return deployments.getFirst();
+        assertThat(serviceAccounts).hasSize(1);
+
+        return new Subject(null, "ServiceAccount", serviceAccounts.getFirst().getMetadata().getName(), RELEASE_NAMESPACE);
     }
 
     /// The chart is generated by the quarkus-helm extension in the build directory.

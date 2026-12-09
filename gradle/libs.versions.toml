@@ -53,6 +53,7 @@ lombok = { group = "org.projectlombok", name = "lombok", version.ref = "lombok" 
 # https://docs.quarkiverse.io/quarkus-operator-sdk/dev/
 # https://github.com/quarkiverse/quarkus-operator-sdk
 # https://mvnrepository.com/artifact/io.quarkiverse.operatorsdk/quarkus-operator-sdk-bom
+# Each release is built for one Quarkus version: keep it in step with `quarkusPlatformVersion` in gradle.properties.
 quarkus-operator-sdk-bom = { group = "io.quarkiverse.operatorsdk", name = "quarkus-operator-sdk-bom", version.ref = "quarkus-operator-sdk" }
 
 # Quarkiverse Helm #
