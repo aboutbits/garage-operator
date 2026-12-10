@@ -5,8 +5,6 @@ axionReleasePlugin = "1.21.5"
 ## Libraries ##
 jSpecify = "1.0.1"
 lombok = "1.18.48"
-# The Quarkus platform has no Operator SDK BOM for Quarkus 4 yet, so the BOM of the extension itself is used
-quarkus-operator-sdk = "8.0.0"
 
 ## Testing ##
 assertj = "3.27.7"
@@ -38,18 +36,11 @@ jspecify = { group = "org.jspecify", name = "jspecify", version.ref = "jSpecify"
 # https://mvnrepository.com/artifact/org.projectlombok/lombok
 lombok = { group = "org.projectlombok", name = "lombok", version.ref = "lombok" }
 
-# Quarkus Operator SDK #
-# https://docs.quarkiverse.io/quarkus-operator-sdk/dev/
-# https://github.com/quarkiverse/quarkus-operator-sdk
-# https://mvnrepository.com/artifact/io.quarkiverse.operatorsdk/quarkus-operator-sdk-bom
-# Each release is built for one Quarkus version: keep it in step with `quarkusPlatformVersion` in gradle.properties.
-quarkus-operator-sdk-bom = { group = "io.quarkiverse.operatorsdk", name = "quarkus-operator-sdk-bom", version.ref = "quarkus-operator-sdk" }
-
 # Quarkiverse Helm #
 # https://docs.quarkiverse.io/quarkus-helm/dev/
 # https://github.com/quarkiverse/quarkus-helm
 # https://mvnrepository.com/artifact/io.quarkiverse.helm/quarkus-helm
-# The version comes from the Quarkus Operator SDK BOM
+# The version comes from the Quarkus Operator SDK BOM of the Quarkus platform
 quarkiverse-helm = { group = "io.quarkiverse.helm", name = "quarkus-helm" }
 
 ## Testing ##
