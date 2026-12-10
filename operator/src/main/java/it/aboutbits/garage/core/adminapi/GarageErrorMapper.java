@@ -40,14 +40,14 @@ class GarageErrorMapper implements ResponseExceptionMapper<WebApplicationExcepti
         );
     }
 
-    private @Nullable ErrorResponse readError(Response response) {
+    private static @Nullable ErrorResponse readError(Response response) {
         if (!response.hasEntity()) {
             return null;
         }
 
         try {
             return response.readEntity(ErrorResponse.class);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException _) {
             return null;
         }
     }

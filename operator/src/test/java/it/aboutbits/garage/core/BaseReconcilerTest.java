@@ -72,6 +72,7 @@ class BaseReconcilerTest {
             return connectionRef;
         }
 
+        // Safe: a mock of a generic interface has no type arguments to get wrong
         @SuppressWarnings("unchecked")
         private void givenConnection(@Nullable GarageClusterConnection garageClusterConnection) {
             MixedOperation<GarageClusterConnection, KubernetesResourceList<GarageClusterConnection>, Resource<GarageClusterConnection>> operation =

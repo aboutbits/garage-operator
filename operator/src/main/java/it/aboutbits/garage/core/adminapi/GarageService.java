@@ -16,6 +16,7 @@ import jakarta.ws.rs.core.Response;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -42,7 +43,7 @@ public class GarageService {
         );
 
         // `degraded` still serves reads and writes, so only `unavailable` counts as not ready.
-        if (HEALTH_STATUS_UNAVAILABLE.equals(health.status())) {
+        if (Objects.equals(health.status(), HEALTH_STATUS_UNAVAILABLE)) {
             return ConnectionProbeResult.unavailable(
                     "%s. The cluster cannot serve requests — check that a GarageCluster has applied a layout.".formatted(detail)
             );
@@ -292,7 +293,7 @@ public class GarageService {
         );
     }
 
-    private BucketPermissions permissionsOf(
+    private static BucketPermissions permissionsOf(
             GetBucketInfoResponse bucketInfo,
             String accessKeyId
     ) {
@@ -307,7 +308,7 @@ public class GarageService {
                 .orElse(BucketPermissions.NONE);
     }
 
-    private AccessKeyInfo toAccessKeyInfo(GetKeyInfoResponse response) {
+    private static AccessKeyInfo toAccessKeyInfo(GetKeyInfoResponse response) {
         return new AccessKeyInfo(
                 response.accessKeyId(),
                 response.name(),
@@ -316,7 +317,7 @@ public class GarageService {
         );
     }
 
-    private BucketInfo toBucketInfo(
+    private static BucketInfo toBucketInfo(
             GetBucketInfoResponse response,
             String name
     ) {
@@ -332,7 +333,7 @@ public class GarageService {
         );
     }
 
-    private String primaryName(GetBucketInfoResponse response) {
+    private static String primaryName(GetBucketInfoResponse response) {
         return response.globalAliases().isEmpty()
                 ? response.id()
                 : response.globalAliases().getFirst();

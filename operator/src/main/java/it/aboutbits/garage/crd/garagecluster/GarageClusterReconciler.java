@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 /// Deliberately no [io.javaoperatorsdk.operator.api.reconciler.Cleaner]: tearing down the layout would
@@ -38,7 +39,7 @@ import java.util.concurrent.TimeUnit;
 public class GarageClusterReconciler
         extends BaseReconciler<GarageCluster, GarageClusterStatus>
         implements Reconciler<GarageCluster> {
-    private static final long BOOTSTRAP_RETRY_SECONDS = 15;
+    private static final Duration BOOTSTRAP_RETRY = Duration.ofSeconds(15);
 
     private final GarageClusterService garageClusterService;
     private final GarageAdminClientFactory garageAdminClientFactory;
@@ -85,7 +86,7 @@ public class GarageClusterReconciler
                 case UNSUPPORTED_TOPOLOGY -> unsupportedTopology(resource, status, result);
                 case UP_TO_DATE, APPLIED -> ready(resource, status, result, garageAdminApi);
             };
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return handleError(
                     resource,
                     status,
@@ -100,7 +101,7 @@ public class GarageClusterReconciler
     }
 
     /// Normal right after a `helm install`, so retried quickly rather than treated as an error.
-    private UpdateControl<GarageCluster> awaitingCluster(
+    private static UpdateControl<GarageCluster> awaitingCluster(
             GarageCluster resource,
             GarageClusterStatus status,
             LayoutReconcileResult result
@@ -116,11 +117,11 @@ public class GarageClusterReconciler
                 .setMessage(result.message());
 
         return UpdateControl.patchStatus(resource)
-                .rescheduleAfter(BOOTSTRAP_RETRY_SECONDS, TimeUnit.SECONDS);
+                .rescheduleAfter(BOOTSTRAP_RETRY);
     }
 
     /// An ERROR, since retrying will not fix it.
-    private UpdateControl<GarageCluster> unsupportedTopology(
+    private static UpdateControl<GarageCluster> unsupportedTopology(
             GarageCluster resource,
             GarageClusterStatus status,
             LayoutReconcileResult result
@@ -138,7 +139,7 @@ public class GarageClusterReconciler
         return UpdateControl.patchStatus(resource);
     }
 
-    private UpdateControl<GarageCluster> ready(
+    private static UpdateControl<GarageCluster> ready(
             GarageCluster resource,
             GarageClusterStatus status,
             LayoutReconcileResult result,

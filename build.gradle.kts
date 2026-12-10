@@ -1,4 +1,3 @@
-import net.ltgt.gradle.errorprone.CheckSeverity
 import net.ltgt.gradle.errorprone.errorprone
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
@@ -6,7 +5,6 @@ import org.gradle.api.tasks.testing.logging.TestLogEvent
 plugins {
     idea
     java
-    checkstyle
     id("io.quarkus").apply(false)
     alias(libs.plugins.axionReleasePlugin)
     alias(libs.plugins.errorPronePlugin)
@@ -30,30 +28,11 @@ version = scmVersion.version
 allprojects {
     group = "it.aboutbits.garage"
     version = rootProject.version
-
-    tasks.withType<Checkstyle>().configureEach {
-        dependsOn(":checkstyleExtractConfig")
-
-        reports {
-            html.required = false
-            xml.required = false
-        }
-    }
 }
 
 subprojects {
     apply(plugin = "java")
-    apply(plugin = "checkstyle")
     apply(plugin = rootProject.libs.plugins.errorPronePlugin.get().pluginId)
-
-    checkstyle {
-        toolVersion = rootProject.libs.versions.checkstyle.get()
-        isShowViolations = true
-        configFile = rootProject.file("config/checkstyle/checkstyle.xml")
-        configProperties = mapOf(
-            "suppressionFile" to rootProject.file("config/checkstyle/checkstyle-suppressions.xml")
-        )
-    }
 
     java {
         sourceCompatibility = JavaVersion.VERSION_25
@@ -88,11 +67,18 @@ subprojects {
         options.encoding = "UTF-8"
         options.compilerArgs.add("-parameters")
 
+        // Source code: A category that an Error Prone check fully owns is deliberately absent
+        options.compilerArgs.add("-Xlint:deprecation,removal,unchecked,cast,rawtypes,divzero,this-escape,identity,overloads,varargs,try,text-blocks,dangling-doc-comments,restricted")
+        // The build itself: command-line options, path entries, output file collisions
+        options.compilerArgs.add("-Xlint:options,path,output-file-clash")
+        // Javadoc comments: the groups add checks Error Prone lacks, and `missing` floods on generated code
+        options.compilerArgs.add("-Xdoclint:all,-missing")
+        // Every warning fails the build: javac lint, doclint and Error Prone checks at WARN alike
+        options.compilerArgs.add("-Werror")
+
         options.errorprone {
-            check("NullAway", CheckSeverity.ERROR)
-            check("RequireExplicitNullMarking", CheckSeverity.ERROR)
-            option("NullAway:AnnotatedPackages", "it.aboutbits.garage")
-            option("NullAway:JSpecifyMode", "true")
+            // The checks live in errorprone.args, see https://github.com/tbroyer/gradle-errorprone-plugin#argument-files
+            argumentFiles.from(rootProject.layout.projectDirectory.file("errorprone.args"))
         }
     }
 
@@ -134,26 +120,4 @@ subprojects {
             }
         }
     }
-}
-
-val checkstyleConfig = configurations.create("checkstyleConfig") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-
-dependencies {
-    /**
-     * AboutBits Libraries
-     */
-    checkstyleConfig(libs.checkstyleConfig)
-}
-
-tasks.register<Copy>("checkstyleExtractConfig") {
-    description = "Extracts the AboutBits Checkstyle configuration from the classpath."
-    group = JavaBasePlugin.CHECK_TASK_NAME
-
-    from(zipTree(checkstyleConfig.singleFile)) {
-        include("checkstyle.xml", "checkstyle-suppressions.xml")
-    }
-    into(layout.projectDirectory.dir("config/checkstyle/"))
 }

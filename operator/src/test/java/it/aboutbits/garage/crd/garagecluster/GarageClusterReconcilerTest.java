@@ -25,11 +25,11 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import static it.aboutbits.garage._support.testdata.base.TestUtil.AWAIT_SECONDS;
@@ -86,8 +86,8 @@ class GarageClusterReconcilerTest {
     void setUp() {
         // The Compose Dev Service starts the container, but Garage needs a moment before the
         // Admin API answers.
-        await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                .pollInterval(500, TimeUnit.MILLISECONDS)
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(500))
                 .ignoreExceptions()
                 .until(() -> garageAdminApi().getClusterStatus().nodes().size() == 1);
 

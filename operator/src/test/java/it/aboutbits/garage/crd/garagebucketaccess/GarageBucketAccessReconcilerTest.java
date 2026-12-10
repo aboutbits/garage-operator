@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit;
 
 import static it.aboutbits.garage._support.testdata.base.TestUtil.AWAIT_SECONDS;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.awaitPhase;
-import static it.aboutbits.garage.core.BaseReconciler.RETRY_SECONDS;
+import static it.aboutbits.garage.core.BaseReconciler.RETRY;
 import static it.aboutbits.garage.crd.garageaccesskey.GarageAccessKeyReconciler.SECRET_DATA_ACCESS_KEY_ID;
 import static it.aboutbits.garage.crd.garageaccesskey.GarageAccessKeyReconciler.SECRET_DATA_SECRET_ACCESS_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -109,8 +109,8 @@ class GarageBucketAccessReconcilerTest {
 
     @BeforeEach
     void setUp() {
-        await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                .pollInterval(500, TimeUnit.MILLISECONDS)
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(500))
                 .ignoreExceptions()
                 .until(() -> garageAdminApi().getClusterStatus().nodes().size() == 1);
 
@@ -142,7 +142,7 @@ class GarageBucketAccessReconcilerTest {
 
         awaitPhase(kubernetesClient, bucket, CRPhase.READY);
 
-        return ref(bucket.getMetadata().getName());
+        return localRef(bucket.getMetadata().getName());
     }
 
     private ResourceRef givenReadyAccessKey(
@@ -157,7 +157,7 @@ class GarageBucketAccessReconcilerTest {
 
         awaitPhase(kubernetesClient, accessKey, CRPhase.READY);
 
-        return ref(accessKey.getMetadata().getName());
+        return localRef(accessKey.getMetadata().getName());
     }
 
     /// A second connection to the same Garage, without a second GarageCluster, which the operator refuses.
@@ -202,11 +202,11 @@ class GarageBucketAccessReconcilerTest {
                 .create();
     }
 
-    private ResourceRef ref(String name) {
+    private ResourceRef localRef(String name) {
         return ref(kubernetesClient.getNamespace(), name);
     }
 
-    private ResourceRef ref(
+    private static ResourceRef ref(
             String namespace,
             String name
     ) {
@@ -455,8 +455,8 @@ class GarageBucketAccessReconcilerTest {
             // when
             resource.delete();
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
 
             // then
@@ -590,7 +590,7 @@ class GarageBucketAccessReconcilerTest {
             var bucketRef = givenReadyBucket(connectionRef, "test-waiting-bucket");
 
             // The GarageAccessKey does not exist yet.
-            var accessKeyRef = ref("test-late-access-key");
+            var accessKeyRef = localRef("test-late-access-key");
 
             var bucketAccess = given.one()
                     .bucketAccess()
@@ -619,7 +619,7 @@ class GarageBucketAccessReconcilerTest {
 
             // Well inside the retry: only the watch on GarageAccessKey can get it there this quickly.
             assertThat(Duration.ofNanos(System.nanoTime() - start))
-                    .isLessThan(Duration.ofSeconds(RETRY_SECONDS / 2));
+                    .isLessThan(RETRY.dividedBy(2));
 
             assertThat(backendPermissions(reconciled).read()).isTrue();
         }
@@ -685,8 +685,8 @@ class GarageBucketAccessReconcilerTest {
             // given
             var bucketAccess = given.one()
                     .bucketAccess()
-                    .withBucketRef(ref("does-not-exist"))
-                    .withAccessKeyRef(ref("does-not-exist-either"))
+                    .withBucketRef(localRef("does-not-exist"))
+                    .withAccessKeyRef(localRef("does-not-exist-either"))
                     .withPermissions(BucketPermission.READ)
                     .returnFirst();
 
@@ -703,8 +703,8 @@ class GarageBucketAccessReconcilerTest {
             resource.delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
         }
 
@@ -731,8 +731,8 @@ class GarageBucketAccessReconcilerTest {
 
             garageClusterConnection.delete();
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> garageClusterConnection.get() == null);
 
             var resource = kubernetesClient.resources(GarageBucketAccess.class)
@@ -765,8 +765,8 @@ class GarageBucketAccessReconcilerTest {
 
             // then
             // The GarageBucketAccess does not watch its GarageClusterConnection, so only the retry of the cleanup notices it.
-            await().atMost(RETRY_SECONDS + AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(RETRY.plusSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
 
             assertThat(backendPermissions(granted).read()).isFalse();
@@ -800,8 +800,8 @@ class GarageBucketAccessReconcilerTest {
             resource.delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> resource.get() == null);
         }
     }
@@ -863,8 +863,8 @@ class GarageBucketAccessReconcilerTest {
 
             garageClusterConnection.delete();
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> garageClusterConnection.get() == null);
 
             kubernetesClient.namespaces()
@@ -872,8 +872,8 @@ class GarageBucketAccessReconcilerTest {
                     .delete();
 
             // then
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> kubernetesClient.namespaces().withName(namespace).get() == null);
 
             // Released without the backend: nothing could revoke the grant without its connection.
@@ -901,7 +901,7 @@ class GarageBucketAccessReconcilerTest {
 
             var bucketAccess = given.one()
                     .bucketAccess()
-                    .withBucketRef(ref(original.getMetadata().getName()))
+                    .withBucketRef(localRef(original.getMetadata().getName()))
                     .withAccessKeyRef(accessKeyRef)
                     .withPermissions(BucketPermission.READ, BucketPermission.WRITE)
                     .returnFirst();
@@ -919,8 +919,8 @@ class GarageBucketAccessReconcilerTest {
 
             originalResource.delete();
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> originalResource.get() == null);
 
             var replacement = given.one()
@@ -974,7 +974,7 @@ class GarageBucketAccessReconcilerTest {
 
             var bucketAccess = given.one()
                     .bucketAccess()
-                    .withBucketRef(ref(original.getMetadata().getName()))
+                    .withBucketRef(localRef(original.getMetadata().getName()))
                     .withAccessKeyRef(accessKeyRef)
                     .withPermissions(BucketPermission.READ, BucketPermission.WRITE)
                     .returnFirst();
@@ -995,8 +995,8 @@ class GarageBucketAccessReconcilerTest {
 
             originalResource.delete();
 
-            await().atMost(AWAIT_SECONDS, TimeUnit.SECONDS)
-                    .pollInterval(500, TimeUnit.MILLISECONDS)
+            await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .pollInterval(Duration.ofMillis(500))
                     .until(() -> originalResource.get() == null);
 
             var replacement = given.one()
@@ -1029,8 +1029,8 @@ class GarageBucketAccessReconcilerTest {
             var thrown = catchThrowable(
                     () -> given.one()
                             .bucketAccess()
-                            .withBucketRef(ref("any-bucket"))
-                            .withAccessKeyRef(ref("any-key"))
+                            .withBucketRef(localRef("any-bucket"))
+                            .withAccessKeyRef(localRef("any-key"))
                             .withPermissions()
                             .returnFirst()
             );
@@ -1045,11 +1045,11 @@ class GarageBucketAccessReconcilerTest {
         @DisplayName("Changing the bucketRef should be rejected by the API server")
         void changedBucketRef_isRejected() {
             // given
-            var accessKeyRef = ref("test-pinned-key");
+            var accessKeyRef = localRef("test-pinned-key");
 
             var bucketAccess = given.one()
                     .bucketAccess()
-                    .withBucketRef(ref("test-pinned-bucket"))
+                    .withBucketRef(localRef("test-pinned-bucket"))
                     .withAccessKeyRef(accessKeyRef)
                     .withPermissions(BucketPermission.READ)
                     .returnFirst();
@@ -1059,7 +1059,7 @@ class GarageBucketAccessReconcilerTest {
                     () -> given.one()
                             .bucketAccess()
                             .withName(bucketAccess.getMetadata().getName())
-                            .withBucketRef(ref("test-other-bucket"))
+                            .withBucketRef(localRef("test-other-bucket"))
                             .withAccessKeyRef(accessKeyRef)
                             .withPermissions(BucketPermission.READ)
                             .returnFirst()
@@ -1075,12 +1075,12 @@ class GarageBucketAccessReconcilerTest {
         @DisplayName("Changing the accessKeyRef should be rejected by the API server")
         void changedAccessKeyRef_isRejected() {
             // given
-            var bucketRef = ref("test-pinned-bucket");
+            var bucketRef = localRef("test-pinned-bucket");
 
             var bucketAccess = given.one()
                     .bucketAccess()
                     .withBucketRef(bucketRef)
-                    .withAccessKeyRef(ref("test-pinned-key"))
+                    .withAccessKeyRef(localRef("test-pinned-key"))
                     .withPermissions(BucketPermission.READ)
                     .returnFirst();
 
@@ -1090,7 +1090,7 @@ class GarageBucketAccessReconcilerTest {
                             .bucketAccess()
                             .withName(bucketAccess.getMetadata().getName())
                             .withBucketRef(bucketRef)
-                            .withAccessKeyRef(ref("test-other-key"))
+                            .withAccessKeyRef(localRef("test-other-key"))
                             .withPermissions(BucketPermission.READ)
                             .returnFirst()
             );

@@ -29,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -199,7 +200,7 @@ public class GarageBucketAccessReconciler
                 if (!revokeRecordedGrant(resource, status)) {
                     return previousGrantNotRevocable(resource, status);
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 return handleError(
                         resource,
                         status,
@@ -238,7 +239,7 @@ public class GarageBucketAccessReconciler
         try {
             // Before anything is recorded: deleting a refused GarageBucketAccess must not revoke the other one's grant.
             requireNotGrantedElsewhere(resource, bucketRef, accessKeyRef);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return handleError(
                     resource,
                     status,
@@ -280,7 +281,7 @@ public class GarageBucketAccessReconciler
             context.getClient().resource(resource).patchStatus();
 
             return DeleteControl.noFinalizerRemoval()
-                    .rescheduleAfter(100, TimeUnit.MILLISECONDS);
+                    .rescheduleAfter(Duration.ofMillis(100));
         }
 
         var bucketId = status.getBucketId();
@@ -333,7 +334,7 @@ public class GarageBucketAccessReconciler
             garageService.revokeBucketKey(garageClusterConnection, bucketId, accessKeyId);
 
             return DeleteControl.defaultDelete();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             log.error(
                     "Failed to revoke GarageBucketAccess [resource=%s/%s]".formatted(namespace, name),
                     e
@@ -402,7 +403,7 @@ public class GarageBucketAccessReconciler
                     .setMessage(message);
 
             return UpdateControl.patchStatus(resource);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return handleError(
                     resource,
                     status,
@@ -479,7 +480,7 @@ public class GarageBucketAccessReconciler
         return true;
     }
 
-    private @Nullable ResourceRef recordedConnectionRef(GarageBucketAccessStatus status) {
+    private static @Nullable ResourceRef recordedConnectionRef(GarageBucketAccessStatus status) {
         var connectionName = status.getConnectionName();
 
         if (connectionName == null) {
@@ -552,7 +553,7 @@ public class GarageBucketAccessReconciler
         );
     }
 
-    private UpdateControl<GarageBucketAccess> previousGrantNotRevocable(
+    private static UpdateControl<GarageBucketAccess> previousGrantNotRevocable(
             GarageBucketAccess resource,
             GarageBucketAccessStatus status
     ) {
@@ -566,7 +567,7 @@ public class GarageBucketAccessReconciler
         );
     }
 
-    private UpdateControl<GarageBucketAccess> pending(
+    private static UpdateControl<GarageBucketAccess> pending(
             GarageBucketAccess resource,
             GarageBucketAccessStatus status,
             String message
@@ -576,6 +577,6 @@ public class GarageBucketAccessReconciler
 
         // Only a safety net; the `GarageBucket` and `GarageAccessKey` watches normally trigger far sooner.
         return UpdateControl.patchStatus(resource)
-                .rescheduleAfter(RETRY_SECONDS, TimeUnit.SECONDS);
+                .rescheduleAfter(RETRY);
     }
 }

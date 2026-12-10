@@ -2,6 +2,9 @@ name: Tests
 
 on:
   workflow_call:
+    secrets:
+      GRADLE_ENCRYPTION_KEY:
+        required: false
 
 env:
   # The workflows that call this one do not pass their env to it and set their own JAVA_VERSION: keep all equal.
@@ -17,6 +20,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: rvben/rumdl@v0
         with:
           config: .rumdl.toml
@@ -31,6 +36,3 @@ jobs:
           --console=colored
           :operator:test
           --fail-fast
-        env:
-          GITHUB_USER_NAME: ${{ github.actor }}
-          GITHUB_ACCESS_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -12,6 +12,7 @@ import it.aboutbits.garage.crd.garagecluster.GarageCluster;
 import it.aboutbits.garage.crd.garageclusterconnection.GarageClusterConnection;
 import org.jspecify.annotations.NullMarked;
 
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 import static org.awaitility.Awaitility.await;
@@ -37,8 +38,8 @@ public final class TestUtil {
         kubernetesClient.resources(resourceClass).delete();
 
         // Wait for the Operator Controller to finish the CR cleanup
-        await().atMost(5, TimeUnit.SECONDS)
-                .pollInterval(100, TimeUnit.MILLISECONDS)
+        await().atMost(Duration.ofSeconds(5))
+                .pollInterval(Duration.ofMillis(100))
                 .until(() -> kubernetesClient.resources(resourceClass).list().getItems().isEmpty());
     }
 

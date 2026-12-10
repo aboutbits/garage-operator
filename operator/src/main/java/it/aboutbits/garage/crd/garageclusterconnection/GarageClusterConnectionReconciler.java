@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 /// Only probes, nothing is created here. Dependent resources gate on the connection being `READY`.
@@ -37,7 +38,7 @@ import java.util.concurrent.TimeUnit;
 public class GarageClusterConnectionReconciler
         extends BaseReconciler<GarageClusterConnection, CRStatus>
         implements Reconciler<GarageClusterConnection> {
-    private static final long UNAVAILABLE_RETRY_SECONDS = 30;
+    private static final Duration UNAVAILABLE_RETRY = Duration.ofSeconds(30);
 
     private final GarageService garageService;
 
@@ -73,14 +74,14 @@ public class GarageClusterConnectionReconciler
                         .setMessage(probe.detail());
 
                 return UpdateControl.patchStatus(resource)
-                        .rescheduleAfter(UNAVAILABLE_RETRY_SECONDS, TimeUnit.SECONDS);
+                        .rescheduleAfter(UNAVAILABLE_RETRY);
             }
 
             status.updatePhase(CRPhase.READY)
                     .setMessage(probe.detail());
 
             return UpdateControl.patchStatus(resource);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return handleError(
                     resource,
                     status,

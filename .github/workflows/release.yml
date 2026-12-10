@@ -14,20 +14,30 @@ on:
           - "Patch"
           - "Prerelease"
 
+permissions: {}
+
 env:
   JAVA_VERSION: 25
   DOCKER_IMAGE: ghcr.io/${{ github.repository }}
+  HELM_CHART_NAME: garage-operator
+  HELM_CHART_REPOSITORY: ghcr.io/${{ github.repository_owner }}/helm-charts
 
 jobs:
   test:
     uses: ./.github/workflows/test.yml
-    secrets: inherit
+    permissions:
+      contents: read
+    secrets:
+      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
   build-and-release:
     needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      contents: write
+      packages: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,7 +52,9 @@ jobs:
         # root project, which a parallel build refuses with "attempted without an exclusive lock".
         # TODO Remove --no-parallel once verifyRelease passes in a parallel build. It still fails with Quarkus 3.39.5
         #  and the axion-release plugin 1.21.4.
-        run: ./gradlew --console=colored --no-parallel createRelease -Prelease.versionIncrementer=increment${{ github.event.inputs.increment }}
+        env:
+          INCREMENT: ${{ inputs.increment }}
+        run: ./gradlew --console=colored --no-parallel createRelease -Prelease.versionIncrementer="increment$INCREMENT"
         shell: bash
       - name: Get next package version
         id: nextVersion
@@ -50,9 +62,6 @@ jobs:
         shell: bash
       - name: Build package
         run: ./gradlew --console=colored build -x test
-        env:
-          GITHUB_USER_NAME: ${{ github.actor }}
-          GITHUB_ACCESS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: aboutbits/github-actions-docker/build-push@v1
         with:
           username: ${{ github.actor }}
@@ -62,6 +71,15 @@ jobs:
           platforms: linux/amd64,linux/arm64
           working-directory: './operator'
           dockerfile: './operator/src/main/docker/Dockerfile.jvm'
+      - uses: azure/setup-helm@v5
+      - name: Push Helm chart
+        working-directory: operator/build/helm/kubernetes
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push ${{ env.HELM_CHART_NAME }}-${{ steps.nextVersion.outputs.version }}.tgz oci://${{ env.HELM_CHART_REPOSITORY }}
+        shell: bash
       - name: Push tag to remote
         run: ./gradlew --console=colored pushRelease
         shell: bash
@@ -73,7 +91,12 @@ jobs:
 
             ### Helm Chart
             ```bash
-            helm install garage-operator https://github.com/${{ github.repository }}/releases/download/v${{ steps.nextVersion.outputs.version }}/garage-operator-${{ steps.nextVersion.outputs.version }}.tgz
+            helm install garage-operator oci://${{ env.HELM_CHART_REPOSITORY }}/${{ env.HELM_CHART_NAME }} --version ${{ steps.nextVersion.outputs.version }}
+            ```
+
+            Alternatively, install the Helm chart from the release asset:
+            ```bash
+            helm install garage-operator https://github.com/${{ github.repository }}/releases/download/v${{ steps.nextVersion.outputs.version }}/${{ env.HELM_CHART_NAME }}-${{ steps.nextVersion.outputs.version }}.tgz
             ```
 
             With the Helm chart, the Custom Resource Definitions (CRDs) are installed automatically.
@@ -98,18 +121,19 @@ jobs:
               kubectl apply --server-side --force-conflicts -f https://github.com/${{ github.repository }}/releases/download/v${{ steps.nextVersion.outputs.version }}/${crd}.garage.aboutbits.it-v1.yml
             done
 
-            helm upgrade garage-operator https://github.com/${{ github.repository }}/releases/download/v${{ steps.nextVersion.outputs.version }}/garage-operator-${{ steps.nextVersion.outputs.version }}.tgz
+            helm upgrade garage-operator oci://${{ env.HELM_CHART_REPOSITORY }}/${{ env.HELM_CHART_NAME }} --version ${{ steps.nextVersion.outputs.version }}
             ```
           release-notes-generation: 'true'
       - name: Upload Helm chart and CRD assets
         env:
           GH_TOKEN: ${{ secrets.GH_PERSONAL_ACCESS_TOKEN }}
         run: |
-          gh release upload v${{ steps.nextVersion.outputs.version }} operator/build/helm/kubernetes/garage-operator-${{ steps.nextVersion.outputs.version }}.tgz operator/build/kubernetes/*.garage.aboutbits.it-v1.yml
+          gh release upload v${{ steps.nextVersion.outputs.version }} operator/build/helm/kubernetes/${{ env.HELM_CHART_NAME }}-${{ steps.nextVersion.outputs.version }}.tgz operator/build/kubernetes/*.garage.aboutbits.it-v1.yml
         shell: bash
       - name: Update README.md
         run: |
-          sed -i "s|releases/download/v[0-9.]*/garage-operator-[0-9.]*.tgz|releases/download/v${{ steps.nextVersion.outputs.version }}/garage-operator-${{ steps.nextVersion.outputs.version }}.tgz|g" README.md
+          sed -i "s|releases/download/v[0-9][0-9A-Za-z.+-]*/${{ env.HELM_CHART_NAME }}-[0-9][0-9A-Za-z.+-]*\.tgz|releases/download/v${{ steps.nextVersion.outputs.version }}/${{ env.HELM_CHART_NAME }}-${{ steps.nextVersion.outputs.version }}.tgz|g" README.md
+          sed -i "s|charts/${{ env.HELM_CHART_NAME }} --version [0-9][0-9A-Za-z.+-]*|charts/${{ env.HELM_CHART_NAME }} --version ${{ steps.nextVersion.outputs.version }}|g" README.md
           git add README.md
           git diff-index --quiet HEAD || git commit -m "update README.md with version ${{ steps.nextVersion.outputs.version }}"
           git push
