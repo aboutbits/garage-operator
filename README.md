@@ -70,7 +70,9 @@ helm install garage-operator https://github.com/aboutbits/garage-operator/releas
 
 Releases up to 0.2.0 have the chart as a release asset only.
 
-With the Helm chart, the Custom Resource Definitions (CRDs) are installed automatically on the first install. However, if you deploy the operator directly from the OCI image, the CRDs are not automatically applied and must be installed separately. The CRD manifests are attached to every
+After 0.2.0, the Helm chart installs and upgrades the Custom Resource Definitions (CRDs) automatically. Set `crds.enabled=false` to manage the CRDs outside of Helm.
+Helm keeps the CRDs on `helm uninstall`. A deleted CRD would also delete each of its custom resources. While the operator runs, it cleans up their Garage objects as for any deleted custom resource (`GarageBucket` follows its `reclaimPolicy`).
+Without a running operator, that cleanup blocks the deletion. If you deploy the operator directly from the OCI image, the CRDs are not automatically applied and must be installed separately. The CRD manifests are attached to every
 [release](https://github.com/aboutbits/garage-operator/releases/latest).
 
 ### Configuration
@@ -79,6 +81,7 @@ The most relevant Helm values:
 
 | Value                                                               | Default                  | Description                                                                               |
 |---------------------------------------------------------------------|--------------------------|-------------------------------------------------------------------------------------------|
+| `crds.enabled`                                                      | `true`                   | Install and upgrade the CRDs with the chart. `false` leaves the CRDs to you.              |
 | `app.replicas`                                                      | `1`                      | Keep this at 1. The operator has no leader election, see [Operations](#a-single-replica). |
 | `app.resources`                                                     | 50m / 300Mi, limit 512Mi | Requests and limits of the operator container.                                            |
 | `app.imagePullSecrets`                                              | `[]`                     | Pull secrets, if the image is mirrored to a private registry.                             |
@@ -127,24 +130,64 @@ The same applies to `JOSDK_WATCH_CURRENT`, which restricts a controller to the n
 
 ## Upgrading
 
-**Helm never upgrades CRDs.** It installs the ones in the chart on the first `helm install` and leaves them alone afterwards, so a new release can bring CRD changes — new fields, new validation rules — that a plain
-`helm upgrade` silently skips. Apply the CRDs of the new release first, then upgrade the chart:
+The chart upgrades the CRDs together with the operator. Pass your existing `-f` / `--values` files so Helm keeps your custom values:
 
 ```bash
 # The release you are upgrading to.
-VERSION=0.1.0
+VERSION=0.3.0
 
+helm upgrade garage-operator oci://ghcr.io/aboutbits/helm-charts/garage-operator --version "${VERSION}" -f values.yaml
+```
+
+With `crds.enabled=false`, apply the `*.garage.aboutbits.it-v1.yml` files of the new release yourself before the upgrade:
+
+```bash
 for crd in garageclusters garageclusterconnections garagebuckets garageaccesskeys garagebucketaccesses; do
   kubectl apply --server-side --force-conflicts \
     -f "https://github.com/aboutbits/garage-operator/releases/download/v${VERSION}/${crd}.garage.aboutbits.it-v1.yml"
 done
-
-helm upgrade garage-operator oci://ghcr.io/aboutbits/helm-charts/garage-operator --version "${VERSION}"
 ```
 
 **From 0.2.0 with a namespace list:** up to 0.2.0, the chart bound the roles cluster-wide. Create the ClusterRoleBindings of [Watching selected namespaces](#watching-selected-namespaces) before the upgrade, otherwise the operator loses these permissions.
 
 The operator Deployment uses the `Recreate` strategy, so there is a short gap without an operator during the upgrade. Nothing is lost in that gap: changes made in the meantime are reconciled as soon as the new Pod is up.
+
+### From 0.2.0 or earlier: CRDs installed and upgraded by the Helm chart
+
+Up to 0.2.0, the chart shipped the CRDs in its `crds/` directory, which Helm installs only on the first install and never upgrades. Later releases install the CRDs as resources of the release, so each `helm upgrade` also upgrades them, and
+Helm keeps them on `helm uninstall` (`helm.sh/resource-policy: keep`).
+
+The CRDs of an earlier install have no Helm ownership metadata, so the first `helm upgrade` from 0.2.0 or earlier fails with `invalid ownership metadata`. Helm must adopt the CRDs once:
+
+- With Helm 3.17 or later, or Helm 4, add `--take-ownership` to the upgrade:
+
+  ```bash
+  helm upgrade <release> oci://ghcr.io/aboutbits/helm-charts/garage-operator --version <version> --namespace <namespace> -f values.yaml --take-ownership
+  ```
+
+- With an older Helm, label and annotate the CRDs once before the upgrade. Replace `<release>` and `<namespace>` with the name and the namespace of your Helm release:
+
+  ```bash
+  kubectl label crd garageclusters.garage.aboutbits.it garageclusterconnections.garage.aboutbits.it garagebuckets.garage.aboutbits.it garageaccesskeys.garage.aboutbits.it garagebucketaccesses.garage.aboutbits.it app.kubernetes.io/managed-by=Helm --overwrite
+  kubectl annotate crd garageclusters.garage.aboutbits.it garageclusterconnections.garage.aboutbits.it garagebuckets.garage.aboutbits.it garageaccesskeys.garage.aboutbits.it garagebucketaccesses.garage.aboutbits.it meta.helm.sh/release-name=<release> meta.helm.sh/release-namespace=<namespace> --overwrite
+  ```
+
+- With Flux, a `HelmRelease` cannot pass `--take-ownership`. If its upgrade fails with `invalid ownership metadata`, run the commands above, then reconcile the `HelmRelease` again. Use the name of the Helm release that Flux manages
+  (`spec.releaseName`; without it, `<targetNamespace>-<name>` when `spec.targetNamespace` is set, else the name of the `HelmRelease`) and the namespace of the release (`spec.targetNamespace`, else the namespace of the `HelmRelease`).
+
+Also note:
+
+- **Helm 4 and CRDs applied with server-side apply:** the earlier upgrade steps applied the CRDs with `kubectl apply --server-side`. Helm 4 then fails with `conflict with "kubectl": .spec.versions`. Add `--force-conflicts` to that one
+  `helm upgrade`.
+- **CRDs managed outside of Helm:** `--skip-crds`, Argo CD `skipCrds`, and Flux `crds: Skip` affect only the `crds/` directory of a chart, so they no longer skip the CRDs. The same holds for `helm template` without `--include-crds` and
+  for Kustomize `helmCharts` without `includeCRDs`: their output now contains the CRDs. Set `crds.enabled=false` instead. Helm then does not touch the CRDs, the adoption above is not necessary, and you apply the CRDs of each release
+  yourself before the upgrade. With Argo CD `skipCrds`, set `crds.enabled=false` in the same change as the version bump. An Argo CD Application that applied the 0.2.0 CRDs itself (without `skipCrds`) and moves to
+  `crds.enabled=false` must first sync the new chart with `crds.enabled` at its default, so that the annotations `argocd.argoproj.io/sync-options: Prune=false` and `argocd.argoproj.io/compare-options: IgnoreExtraneous` reach the
+  CRDs, and only then set `crds.enabled=false`: otherwise Argo CD prunes the CRDs, and with them every custom resource.
+- **`helm show crds`:** it no longer returns the CRDs, because they are not in the `crds/` directory of the chart. Use the `*.garage.aboutbits.it-v1.yml` files of the release, or
+  `helm template <chart> --show-only templates/crds.yaml`.
+- **A new install after `helm uninstall`:** the kept CRDs still have the old release name and namespace in their annotations, so an install with a different release name or namespace needs `--take-ownership`, or the commands above
+  with the new values.
 
 ## Security model
 

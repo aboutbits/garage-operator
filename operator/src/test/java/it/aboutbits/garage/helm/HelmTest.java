@@ -7,11 +7,14 @@ import io.fabric8.kubernetes.api.model.ServiceAccount;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
 import io.fabric8.kubernetes.api.model.apiextensions.v1.CustomResourceDefinition;
+import io.fabric8.kubernetes.api.model.apiextensions.v1.JSONSchemaProps;
 import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.fabric8.kubernetes.api.model.rbac.ClusterRoleBinding;
 import io.fabric8.kubernetes.api.model.rbac.RoleBinding;
 import io.fabric8.kubernetes.api.model.rbac.Subject;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.dsl.base.PatchContext;
+import io.fabric8.kubernetes.client.dsl.base.PatchType;
 import io.fabric8.kubernetes.client.utils.Serialization;
 import io.quarkus.test.junit.QuarkusTest;
 import io.smallrye.common.process.ProcessBuilder;
@@ -26,6 +29,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -66,6 +70,9 @@ class HelmTest {
     );
 
     private static final String RELEASE_NAMESPACE = "garage-operator-system";
+    /// The arguments of `helm install` and `helm upgrade` for a cluster in which the test-mode operator already applied
+    /// the CRDs.
+    private static final String[] CRDS_DISABLED = {"--set", "crds.enabled=false"};
 
     private final String chartName;
     /// Dekorate uses this value for the Deployment name and for the container name.
@@ -122,6 +129,10 @@ class HelmTest {
 
         assertThat(values).containsKey(rootValuesAlias);
 
+        // `crds.enabled` installs and upgrades the CRDs, see `templates/crds.yaml`.
+        // It is at the top level, not under the operator values: it is about the chart, not the Deployment.
+        assertThat(values.get("crds")).isEqualTo(Map.of("enabled", true));
+
         // Safe: Jackson reads the nested YAML mapping of the chart values as a Map<String, Object>
         @SuppressWarnings("unchecked")
         var appValues = (Map<String, Object>) values.get(rootValuesAlias);
@@ -165,12 +176,18 @@ class HelmTest {
                     .isNotBlank();
         }
 
-        // ./crds/
+        var crdsEnabledSchemaProperty = valuesSchema.at("/properties/crds/properties/enabled");
+
+        assertThat(crdsEnabledSchemaProperty.path("type").asString()).isEqualTo("boolean");
+        assertThat(crdsEnabledSchemaProperty.path("description").asString()).isNotBlank();
+
+        // ./files/crds/
+        // Helm installs `crds/` only on the first install and never upgrades it.
+        // The Gradle task `helmChart` moves the CRDs to `files/crds/`, and `templates/crds.yaml` installs them.
+        assertThat(chartPath.resolve("crds")).doesNotExist();
+
         for (var crdPlural : CRD_NAMES.values()) {
-            var crdPath = chartPath.resolve("crds/%s.%s-v1.yml".formatted(
-                    crdPlural,
-                    Constants.CRD_GROUP
-            ));
+            var crdPath = chartPath.resolve("files/crds/%s-v1.yml".formatted(crdFullName(crdPlural)));
 
             assertThat(crdPath).exists();
 
@@ -186,6 +203,7 @@ class HelmTest {
         }
 
         // ./templates/
+        assertThat(chartPath.resolve("templates/crds.yaml")).exists();
         assertThat(chartPath.resolve("templates/clusterrole.yaml")).exists();
         assertThat(chartPath.resolve("templates/deployment.yaml")).exists();
         assertThat(chartPath.resolve("templates/rolebinding.yaml")).exists();
@@ -225,12 +243,14 @@ class HelmTest {
             var installOutput = new StringBuilder();
 
             // The test-mode operator already applied the CRDs with the field manager `fabric8-kubernetes-client`.
-            // Helm 4 installs CRDs with server-side apply, which conflicts with that field manager on `.spec.versions`.
-            // Helm 3 skipped a CRD that already existed, so `--skip-crds` keeps that behavior on both versions.
+            // Those CRDs have no Helm ownership metadata, so Helm 3 and Helm 4 refuse to install them as release
+            // resources. Helm 4 also applies resources with server-side apply, which conflicts with that field manager
+            // on `.spec.versions`.
+            // `helmTemplate_rendersCrdsWithKeepPolicy` checks the CRDs of the chart instead.
             ProcessBuilder.newBuilder(
                             "helm",
-                            "install", releaseName, chartPath.toAbsolutePath().toString(),
-                            "--skip-crds",
+                            "install", releaseName, chartArchivePath().toAbsolutePath().toString(),
+                            CRDS_DISABLED[0], CRDS_DISABLED[1],
                             "--set", rootValuesAlias + ".image=garage-operator:test"
                     ).environment(Map.of(
                             ENV_VAR_KUBECONFIG,
@@ -251,7 +271,9 @@ class HelmTest {
                     .isZero();
 
             // The chart's own `NOTES.txt` replaces the generic one of quarkus-helm.
-            assertThat(installOutput.toString()).contains("The AboutBits Garage Operator");
+            assertThat(installOutput.toString())
+                    .contains("The AboutBits Garage Operator")
+                    .contains("crds.enabled is false");
 
             try {
                 // 4. Verify that the deployment is created in Kubernetes
@@ -463,6 +485,220 @@ class HelmTest {
         assertThat(itemsOf(items, ClusterRoleBinding.class)).isEmpty();
     }
 
+    @Test
+    @DisplayName("When the chart is rendered, it should contain each CRD with the Helm keep policy and no Argo CD prune")
+    void helmTemplate_rendersCrdsWithKeepPolicy() {
+        // when
+        var crds = itemsOf(render("crds-render-test"), CustomResourceDefinition.class);
+
+        // then
+        assertThat(crds)
+                .extracting(crd -> crd.getMetadata().getName())
+                .containsExactlyInAnyOrderElementsOf(allCrdFullNames());
+
+        // Without `keep`, `helm uninstall` deletes the CRDs and with them each custom resource.
+        // Without `Prune=false`, an Argo CD sync deletes them when `crds.enabled` changes to `false`, and without
+        // `IgnoreExtraneous`, the Application then stays OutOfSync.
+        assertThat(crds)
+                .allSatisfy(crd -> assertThat(crd.getMetadata().getAnnotations())
+                        .containsEntry("helm.sh/resource-policy", "keep")
+                        .containsEntry("argocd.argoproj.io/sync-options", "Prune=false")
+                        .containsEntry("argocd.argoproj.io/compare-options", "IgnoreExtraneous"));
+    }
+
+    @Test
+    @DisplayName("When the chart is rendered with crds.enabled false, it should contain no CRD")
+    void helmTemplate_withCrdsDisabled_rendersNoCrds() {
+        // when
+        var crds = itemsOf(render("crds-disabled-render-test", CRDS_DISABLED), CustomResourceDefinition.class);
+
+        // then
+        assertThat(crds).isEmpty();
+    }
+
+    @Test
+    @DisplayName("When the chart is rendered without crds.enabled, it should contain each CRD")
+    void helmTemplate_withoutCrdsValue_rendersCrds() {
+        // when
+        // A user value can remove `crds`, such as `--set crds=null`. The chart then installs the CRDs by default.
+        var crds = itemsOf(
+                render("crds-value-missing-render-test", "--set", "crds=null"),
+                CustomResourceDefinition.class
+        );
+
+        // then
+        assertThat(crds)
+                .extracting(crd -> crd.getMetadata().getName())
+                .containsExactlyInAnyOrderElementsOf(allCrdFullNames());
+    }
+
+    @Test
+    @DisplayName("When a release without CRDs is upgraded, the chart should adopt, upgrade and keep the existing CRDs")
+    void helmUpgrade_adoptsAndUpgradesExistingCrds() throws Exception {
+        // given: the test-mode operator applied the CRDs without Helm ownership metadata, as an install of 0.2.0 has
+        // them. Remove one field from a live CRD, as the CRD of an older version lacks it.
+        var crdResource = kubernetesClient
+                .apiextensions()
+                .v1()
+                .customResourceDefinitions()
+                .withName(crdFullName("garagebuckets"));
+
+        var kubeConfigPath = createTempKubeConfig();
+        var kubeConfigEnv = Map.of(ENV_VAR_KUBECONFIG, kubeConfigPath.toAbsolutePath().toString());
+
+        // The other tests share the CRDs: restore each of them, also when the adoption failed or `helm uninstall`
+        // deleted them. An error of this cleanup is added to a failure of the test as suppressed.
+        try (AutoCloseable _ = () -> restoreCrdsAndDelete(kubeConfigPath)) {
+            crdResource.patch(
+                    PatchContext.of(PatchType.JSON),
+                    "[{\"op\":\"remove\",\"path\":\"/spec/versions/0/schema/openAPIV3Schema/properties/spec/properties/quotas\"}]"
+            );
+
+            // precondition
+            assertThat(specProperties(crdResource.get())).doesNotContainKey("quotas");
+
+            var releaseName = "helm-crd-adoption-test-" + System.nanoTime();
+            var image = rootValuesAlias + ".image=garage-operator:test";
+
+            try {
+                // and: a release without CRD resources, as a release of 0.2.0 has its CRDs in `crds/` only
+                var installResult = runHelm(
+                        kubeConfigEnv,
+                        "install", releaseName, chartArchivePath().toAbsolutePath().toString(),
+                        CRDS_DISABLED[0], CRDS_DISABLED[1],
+                        "--set", image
+                );
+
+                assertThat(installResult.exitCode())
+                        .withFailMessage("Helm install failed with output:%n%s", installResult.output())
+                        .isZero();
+
+                // when: the upgrade to a chart that installs the CRDs, as documented in the README
+                var upgradeArgs = new ArrayList<>(List.of(
+                        "upgrade", releaseName, chartArchivePath().toAbsolutePath().toString(),
+                        "--set", image
+                ));
+
+                if (helmVersionIsAtLeast(3, 17)) {
+                    upgradeArgs.add("--take-ownership");
+                } else {
+                    // Before Helm 3.17, the README labels and annotates the CRDs instead.
+                    // Helm uses `default` when the kubeconfig names no namespace.
+                    var clientNamespace = kubernetesClient.getNamespace();
+                    var releaseNamespace = clientNamespace == null || clientNamespace.isBlank()
+                            ? "default"
+                            : clientNamespace;
+
+                    for (var crdFullName : allCrdFullNames()) {
+                        kubernetesClient.apiextensions()
+                                .v1()
+                                .customResourceDefinitions()
+                                .withName(crdFullName)
+                                .edit(crd -> {
+                                    crd.getMetadata().getLabels().put("app.kubernetes.io/managed-by", "Helm");
+                                    crd.getMetadata().getAnnotations().put("meta.helm.sh/release-name", releaseName);
+                                    crd.getMetadata().getAnnotations().put("meta.helm.sh/release-namespace", releaseNamespace);
+                                    return crd;
+                                });
+                    }
+                }
+
+                // Helm 4 applies with server-side apply, which conflicts with the field manager of the test-mode
+                // operator. Helm 3 has no `--force-conflicts`.
+                if (helmVersionIsAtLeast(4, 0)) {
+                    upgradeArgs.add("--force-conflicts");
+                }
+
+                var upgradeResult = runHelm(kubeConfigEnv, upgradeArgs.toArray(String[]::new));
+
+                // then
+                assertThat(upgradeResult.exitCode())
+                        .withFailMessage("Helm upgrade failed with output:%n%s", upgradeResult.output())
+                        .isZero();
+
+                var crd = crdResource.get();
+
+                assertThat(specProperties(crd)).containsKey("quotas");
+                assertThat(crd.getMetadata().getLabels()).containsEntry("app.kubernetes.io/managed-by", "Helm");
+                assertThat(crd.getMetadata().getAnnotations())
+                        .containsEntry("meta.helm.sh/release-name", releaseName)
+                        .containsEntry("helm.sh/resource-policy", "keep")
+                        .containsEntry("argocd.argoproj.io/sync-options", "Prune=false")
+                        .containsEntry("argocd.argoproj.io/compare-options", "IgnoreExtraneous");
+            } finally {
+                var uninstallResult = runHelm(kubeConfigEnv, "uninstall", releaseName);
+
+                if (uninstallResult.exitCode() != 0) {
+                    log.error("Helm uninstall failed with output:\n{}", uninstallResult.output());
+                }
+            }
+
+            // `helm uninstall` ran, and `keep` kept every CRD.
+            for (var crdFullName : allCrdFullNames()) {
+                assertThat(kubernetesClient.apiextensions()
+                        .v1()
+                        .customResourceDefinitions()
+                        .withName(crdFullName)
+                        .get())
+                        .withFailMessage("helm uninstall deleted the CRD %s", crdFullName)
+                        .isNotNull();
+            }
+        }
+    }
+
+    /// Restores every CRD from its generated file and deletes the temporary kubeconfig. One failed step does not stop
+    /// the others; all errors are thrown together at the end.
+    private void restoreCrdsAndDelete(Path kubeConfigPath) {
+        var errors = new ArrayList<Exception>();
+
+        for (var crdFullName : allCrdFullNames()) {
+            try {
+                restoreCrd(crdFullName);
+            } catch (IOException | RuntimeException e) {
+                errors.add(e);
+            }
+        }
+
+        try {
+            Files.deleteIfExists(kubeConfigPath);
+        } catch (IOException | RuntimeException e) {
+            errors.add(e);
+        }
+
+        if (!errors.isEmpty()) {
+            var error = new IllegalStateException("The cleanup failed %d times".formatted(errors.size()));
+            errors.forEach(error::addSuppressed);
+            throw error;
+        }
+    }
+
+    /// Applies the generated CRD again with a forced server-side apply, under the default field manager `fabric8`.
+    /// The test-mode operator wrote the CRD with an update instead, under `fabric8-kubernetes-client`.
+    private void restoreCrd(String crdFullName) throws IOException {
+        try (var crdFile = Files.newInputStream(Paths.get("build", "kubernetes", "%s-v1.yml".formatted(crdFullName)))) {
+            var crd = kubernetesClient.apiextensions()
+                    .v1()
+                    .customResourceDefinitions()
+                    .load(crdFile)
+                    .item();
+
+            kubernetesClient.resource(crd).forceConflicts().serverSideApply();
+        }
+    }
+
+    /// The properties of `spec` in the schema of the first version of a CRD.
+    private static Map<String, JSONSchemaProps> specProperties(CustomResourceDefinition crd) {
+        var specSchema = crd.getSpec()
+                .getVersions()
+                .getFirst()
+                .getSchema()
+                .getOpenAPIV3Schema()
+                .getProperties()
+                .get("spec");
+
+        return Objects.requireNonNull(specSchema, "the CRD schema has no spec property").getProperties();
+    }
+
     /// Renders the chart with `helm template` and returns its only Deployment.
     private Deployment renderDeployment(
             String releaseName,
@@ -483,11 +719,7 @@ class HelmTest {
             String releaseName,
             String... args
     ) {
-        var chartPath = chartPath();
-
-        assertThat(chartPath)
-                .withFailMessage("Helm chart not found at %s. Ensure that the chart is generated before running this test.", chartPath)
-                .exists();
+        var chartPath = chartArchivePath();
 
         var command = new ArrayList<>(List.of(
                 "template", releaseName, chartPath.toAbsolutePath().toString(),
@@ -539,10 +771,85 @@ class HelmTest {
         return new Subject(null, "ServiceAccount", serviceAccounts.getFirst().getMetadata().getName(), RELEASE_NAMESPACE);
     }
 
-    /// The chart is generated by the quarkus-helm extension in the build directory.
-    /// For Gradle, it's build/helm/kubernetes/garage-operator
+    /// Runs `helm` with the given environment, and returns its exit code and its output, standard error included.
+    private static HelmResult runHelm(
+            Map<String, String> environment,
+            String... args
+    ) {
+        var holder = new Object() {
+            int exitCode;
+        };
+        var output = new StringBuilder();
+
+        ProcessBuilder.newBuilder("helm", args)
+                .environment(environment)
+                .exitCodeChecker(ec -> {
+                    holder.exitCode = ec;
+                    return true;
+                })
+                .error().redirect()
+                .output()
+                .consumeLinesWith(65536, line -> output.append(line).append(System.lineSeparator()))
+                .run();
+
+        return new HelmResult(holder.exitCode, output.toString());
+    }
+
+    private static boolean helmVersionIsAtLeast(int requiredMajor, int requiredMinor) {
+        var result = runHelm(Map.of(), "version", "--short");
+
+        assertThat(result.exitCode())
+                .withFailMessage("Helm version failed with output:%n%s", result.output())
+                .isZero();
+
+        // For example `v3.16.4+g7877b45`
+        var version = result.output().trim().substring(1).split("[.+-]");
+        var major = Integer.parseInt(version[0]);
+        var minor = Integer.parseInt(version[1]);
+
+        return major > requiredMajor || (major == requiredMajor && minor >= requiredMinor);
+    }
+
+    private record HelmResult(int exitCode, String output) {
+    }
+
+    private static String crdFullName(String crdPlural) {
+        return "%s.%s".formatted(crdPlural, Constants.CRD_GROUP);
+    }
+
+    private static List<String> allCrdFullNames() {
+        return CRD_NAMES.values().stream().map(HelmTest::crdFullName).toList();
+    }
+
+    /// The Gradle task `helmChart` copies the chart that the quarkus-helm extension generates,
+    /// and moves the CRDs from `crds/` to `files/crds/`.
+    /// For Gradle, it's build/helm-chart/garage-operator
     private Path chartPath() {
-        return Paths.get("build", "helm", "kubernetes", chartName);
+        return Paths.get("build", "helm-chart", chartName);
+    }
+
+    /// The Gradle task `helmChartPackage` packages the chart.
+    /// The release pushes this file, so the tests that run `helm` use it too.
+    private Path chartArchivePath() {
+        var chartVersion = kubernetesClient.getKubernetesSerialization()
+                .unmarshal(readChartYaml(), new TypeReference<Map<String, Object>>() {
+                })
+                .get("version");
+        var chartArchivePath = Paths.get("build", "helm-chart", "%s-%s.tgz".formatted(chartName, chartVersion));
+
+        assertThat(chartArchivePath)
+                .withFailMessage("Helm chart archive not found at %s. Package the chart before running this test.", chartArchivePath)
+                .exists();
+
+        return chartArchivePath;
+    }
+
+    private String readChartYaml() {
+        try {
+            return Files.readString(chartPath().resolve("Chart.yaml"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static Path createTempValuesWithVolumes() throws IOException {

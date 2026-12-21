@@ -26,6 +26,9 @@ quarkus:
       # NOTE that this option is only considered when *not* in production mode
       # as applying the CRD to a production cluster could be dangerous if done automatically.
       apply: true
+      # Adds the annotations that keep each CRD on `helm uninstall` and on an Argo CD prune, so that the CRDs and with
+      # them each custom resource are not deleted (see the doc comment of `HelmKeepCRDPostProcessor`).
+      post-processor: it.aboutbits.garage.helm.HelmKeepCRDPostProcessor
       # The CRD check needs the ClusterRole `josdk-crd-validating-cluster-role`. Its name is fixed, so the charts of
       # two QOSDK operators, such as this one and the AboutBits PostgreSQL Operator, cannot be installed in the same
       # cluster.
@@ -72,9 +75,14 @@ quarkus:
         name: AboutBits
         email: info@aboutbits.it
         url: https://aboutbits.it/
-    create-tar-file: true
-    extension: tgz
+    # The Gradle task `helmChartPackage` packages the chart, after `helmChart` moved the CRDs out of `crds/`.
+    create-tar-file: false
     values:
+      crds-enabled:
+        # `@.` puts the value at the top level of values.yaml, not under `app`: it is about the chart, not the Deployment.
+        property: "@.crds.enabled"
+        value-as-bool: true
+        description: Install and upgrade the Custom Resource Definitions (CRDs) with the chart. Set it to false to manage the CRDs outside of Helm.
       replicas:
         property: replicas
         value-as-int: 1
@@ -126,6 +134,13 @@ quarkus:
         #
         # A value that only `src/main/helm/values.yaml` provides has no `quarkus.helm.values` entry,
         # so its description belongs here.
+        #
+        # `crds.enabled` has a `quarkus.helm.values` entry, but an entry with the `@.` prefix does not reach
+        # values.schema.json, so its type and description go here too. Keep both descriptions the same.
+        "crds-enabled":
+          name: "@.crds.enabled"
+          type: boolean
+          description: Install and upgrade the Custom Resource Definitions (CRDs) with the chart. Set it to false to manage the CRDs outside of Helm.
         "affinity":
           name: app.affinity
           type: object

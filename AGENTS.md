@@ -40,7 +40,9 @@ When in doubt about a pattern, look there first.
   `GarageBucketAccess`, one package each under `operator/src/main/java/it/aboutbits/garage/crd`, and one page each in
   [`docs/`](./docs).
 - **Generated artifacts**: the CRDs and the Helm chart are generated from the code at build time, into
-  `operator/build/kubernetes` and `operator/build/helm`. Change the Java classes or `application.yml`, never the output.
+  `operator/build/kubernetes` and `operator/build/helm`. The Gradle task `helmChart` copies the chart to
+  `operator/build/helm-chart`, moves its CRDs to `files/crds/` and adds `operator/src/main/helm-chart`; the tests and the
+  release use that chart. Change the Java classes, `application.yml` or the chart sources, never the output.
 - **Backend**: Garage only, driven through its Admin API v2. `GarageService` in `core/adminapi` is what the
   reconcilers call; `GarageAdminApi` is the HTTP client underneath. The exception is `GarageClusterReconciler`: it
   builds the client from its own `adminEndpoint` and passes it to `GarageClusterService`.
