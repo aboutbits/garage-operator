@@ -1,11 +1,10 @@
 package it.aboutbits.garage.helm;
 
-import io.fabric8.kubernetes.api.model.ConfigBuilder;
+import io.fabric8.kubernetes.api.model.ContainerPort;
 import io.fabric8.kubernetes.api.model.NamespaceBuilder;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.LocalPortForward;
-import io.fabric8.kubernetes.client.utils.Serialization;
 import io.quarkus.test.junit.QuarkusTest;
 import io.smallrye.common.process.ProcessBuilder;
 import it.aboutbits.garage._support.testdata.base.TestUtil;
@@ -13,6 +12,7 @@ import it.aboutbits.garage._support.testdata.persisted.Given;
 import it.aboutbits.garage.core.CRPhase;
 import it.aboutbits.garage.core.ResourceRef;
 import it.aboutbits.garage.core.SecretKeyRef;
+import it.aboutbits.garage.core.adminapi.GarageAdminApi;
 import it.aboutbits.garage.core.adminapi.GarageAdminClientFactory;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
@@ -23,8 +23,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -34,7 +38,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static it.aboutbits.garage._support.testdata.base.TestUtil.ENV_VAR_KUBECONFIG;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.awaitPhase;
+import static it.aboutbits.garage._support.testdata.base.TestUtil.createTempKubeConfig;
 import static it.aboutbits.garage.core.KubernetesService.SECRET_TYPE_OPAQUE;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,8 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// cluster, with the values the docs give an administrator: `docs/examples/garage-values.yaml`.
 ///
 /// The other tests run against the Compose Dev Service, which only mirrors what the chart deploys. This one covers
-/// what a mirror cannot: the admin token from `environment`, the Admin API on its own Service, and a node that
-/// found itself through Kubernetes discovery.
+/// what a mirror cannot: the admin token from `environment` and the Admin API on its own Service.
 ///
 /// The operator runs in the test JVM, outside the cluster, so it reaches the Admin API Service through a port
 /// forward instead of the cluster DNS name.
@@ -52,10 +57,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @RequiredArgsConstructor
 @NullMarked
 class GarageHelmChartTest {
-    private static final String ENV_VAR_KUBECONFIG = "KUBECONFIG";
-
     private static final String CHART = "oci://git.deuxfleurs.fr/deuxfleurs/charts/garage";
-    /// Keep the Garage image of `src/main/docker/compose-devservices.yml` in sync with the appVersion of this.
+    /// Keep in sync with this: the Garage image of `src/main/docker/compose-devservices.yml` with its appVersion, and
+    /// in the `README.md` the `--version` of the showcase and the Garage version of the compatibility table.
     private static final String CHART_VERSION = "0.10.7";
     /// Relative to the `operator` project directory, the working directory of the tests.
     private static final Path VALUES_PATH = Paths.get("..", "docs", "examples", "garage-values.yaml");
@@ -88,6 +92,8 @@ class GarageHelmChartTest {
 
     private @Nullable LocalPortForward adminPortForward;
 
+    private @Nullable GarageAdminApi garageAdminApi;
+
     @BeforeAll
     void installGarage() throws IOException {
         TestUtil.resetEnvironment(kubernetesClient);
@@ -115,7 +121,7 @@ class GarageHelmChartTest {
                 )
                 .serverSideApply();
 
-        kubeConfigPath = createTempKubeConfig();
+        kubeConfigPath = createTempKubeConfig(kubernetesClient, "kubeconfig-garage-helm-chart-test-");
         helmHomePath = Files.createTempDirectory("helm-home-garage-helm-chart-test-");
 
         // `--wait` returns once the readiness probe of the values file passes. The time goes into the image pulls.
@@ -132,43 +138,61 @@ class GarageHelmChartTest {
                 .inNamespace(NAMESPACE)
                 .withName(ADMIN_SERVICE_NAME)
                 .portForward(ADMIN_PORT);
+
+        garageAdminApi = garageAdminClientFactory.create(URI.create(adminEndpoint()), ADMIN_TOKEN);
     }
 
     @AfterAll
     void uninstallGarage() throws IOException {
-        // Before Garage is gone: the finalizers of the resources call its Admin API.
-        TestUtil.resetEnvironment(kubernetesClient);
-
-        if (adminPortForward != null) {
-            adminPortForward.close();
-        }
-
-        if (kubeConfigPath != null) {
+        // Every step runs even when an earlier one fails: the Dev Services cluster is shared with the other tests.
+        try {
+            // Before Garage is gone: the finalizers of the resources call its Admin API.
+            TestUtil.resetEnvironment(kubernetesClient);
+        } finally {
             try {
-                helm("uninstall", RELEASE_NAME, "--namespace", NAMESPACE, "--ignore-not-found");
+                if (garageAdminApi instanceof Closeable closeable) {
+                    closeable.close();
+                }
             } finally {
-                Files.deleteIfExists(kubeConfigPath);
-                deleteRecursively(Objects.requireNonNull(helmHomePath));
+                try {
+                    if (adminPortForward != null) {
+                        adminPortForward.close();
+                    }
+                } finally {
+                    try {
+                        if (kubeConfigPath != null && helmHomePath != null) {
+                            helm("uninstall", RELEASE_NAME, "--namespace", NAMESPACE, "--ignore-not-found");
+                        }
+                    } finally {
+                        try {
+                            if (kubeConfigPath != null) {
+                                Files.deleteIfExists(kubeConfigPath);
+                            }
+                            if (helmHomePath != null) {
+                                deleteRecursively(helmHomePath);
+                            }
+                        } finally {
+                            // Also removes the PersistentVolumeClaims, which outlive the release.
+                            kubernetesClient.namespaces().withName(NAMESPACE).delete();
+                        }
+                    }
+                }
             }
         }
-
-        // Also removes the PersistentVolumeClaims, which outlive the release.
-        kubernetesClient.namespaces().withName(NAMESPACE).delete();
     }
 
     @Test
     @DisplayName("A Garage installed with the Garage Helm chart and the documented values should be set up by the operator")
     void garageHelmChart_isSetUpByOperator() {
         // given
-        var adminEndpoint = "http://localhost:%d".formatted(Objects.requireNonNull(adminPortForward).getLocalPort());
+        var adminEndpoint = adminEndpoint();
+        var garageAdminApi = Objects.requireNonNull(this.garageAdminApi);
 
         var adminSecretRef = new SecretKeyRef();
 
         adminSecretRef.setNamespace(NAMESPACE);
         adminSecretRef.setName(SECRET_NAME);
         adminSecretRef.setKey(SECRET_KEY_ADMIN_TOKEN);
-
-        var garageAdminApi = garageAdminClientFactory.create(URI.create(adminEndpoint), ADMIN_TOKEN);
 
         // precondition: the chart left the node without a layout, which is the GarageCluster's to apply
         assertThat(garageAdminApi.getClusterStatus().nodes())
@@ -221,6 +245,46 @@ class GarageHelmChartTest {
                 .anySatisfy(bucket -> assertThat(bucket.globalAliases()).contains(BUCKET_NAME));
     }
 
+    @Test
+    @DisplayName("The probes of the documented values should match what the Garage Helm chart deploys")
+    void garageHelmChart_matchesProbesOfValues() throws IOException, InterruptedException {
+        // given
+        // `helm install --wait` covers only the readiness probe, and the test is over before the liveness probe
+        // would restart the Pod. So check what the probes of `docs/examples/garage-values.yaml` rely on.
+        var containerPortNames = kubernetesClient.apps()
+                .statefulSets()
+                .inNamespace(NAMESPACE)
+                .withName(RELEASE_NAME)
+                .get()
+                .getSpec()
+                .getTemplate()
+                .getSpec()
+                .getContainers()
+                .getFirst()
+                .getPorts()
+                .stream()
+                .map(ContainerPort::getName)
+                .toList();
+
+        // when
+        // The liveness probe: no token, as the kubelet sends none.
+        HttpResponse<Void> response;
+        try (var httpClient = HttpClient.newHttpClient()) {
+            response = httpClient.send(
+                    HttpRequest.newBuilder(URI.create(adminEndpoint() + "/metrics")).GET().build(),
+                    HttpResponse.BodyHandlers.discarding()
+            );
+        }
+
+        // then
+        assertThat(containerPortNames).contains("admin", "s3-api");
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    private String adminEndpoint() {
+        return "http://localhost:%d".formatted(Objects.requireNonNull(adminPortForward).getLocalPort());
+    }
+
     private void helm(String... arguments) {
         var command = new ArrayList<String>();
 
@@ -261,41 +325,5 @@ class GarageHelmChartTest {
                 Files.delete(path);
             }
         }
-    }
-
-    private Path createTempKubeConfig() throws IOException {
-        var clientConfig = kubernetesClient.getConfiguration();
-
-        var kubeConfig = new ConfigBuilder()
-                .addNewCluster()
-                .withName("dev-cluster")
-                .withNewCluster()
-                .withServer(clientConfig.getMasterUrl())
-                .withCertificateAuthorityData(clientConfig.getCaCertData())
-                .endCluster()
-                .endCluster()
-                .addNewUser()
-                .withName("dev-user")
-                .withNewUser()
-                .withClientCertificateData(clientConfig.getClientCertData())
-                .withClientKeyData(clientConfig.getClientKeyData())
-                .endUser()
-                .endUser()
-                .addNewContext()
-                .withName("dev-context")
-                .withNewContext()
-                .withCluster("dev-cluster")
-                .withUser("dev-user")
-                .withNamespace(clientConfig.getNamespace())
-                .endContext()
-                .endContext()
-                .withCurrentContext("dev-context")
-                .build();
-
-        var path = Files.createTempFile("kubeconfig-garage-helm-chart-test-", ".yaml");
-
-        Files.writeString(path, Serialization.asYaml(kubeConfig));
-
-        return path;
     }
 }

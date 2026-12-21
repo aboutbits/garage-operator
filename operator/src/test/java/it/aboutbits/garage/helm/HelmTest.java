@@ -1,6 +1,5 @@
 package it.aboutbits.garage.helm;
 
-import io.fabric8.kubernetes.api.model.ConfigBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.LocalObjectReference;
 import io.fabric8.kubernetes.api.model.ServiceAccount;
@@ -12,7 +11,6 @@ import io.fabric8.kubernetes.api.model.rbac.ClusterRoleBinding;
 import io.fabric8.kubernetes.api.model.rbac.RoleBinding;
 import io.fabric8.kubernetes.api.model.rbac.Subject;
 import io.fabric8.kubernetes.client.KubernetesClient;
-import io.fabric8.kubernetes.client.utils.Serialization;
 import io.quarkus.test.junit.QuarkusTest;
 import io.smallrye.common.process.ProcessBuilder;
 import it.aboutbits.garage.core.Constants;
@@ -37,6 +35,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
+import static it.aboutbits.garage._support.testdata.base.TestUtil.ENV_VAR_KUBECONFIG;
+import static it.aboutbits.garage._support.testdata.base.TestUtil.createTempKubeConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -45,8 +45,6 @@ import static org.awaitility.Awaitility.await;
 @QuarkusTest
 @NullMarked
 class HelmTest {
-    private static final String ENV_VAR_KUBECONFIG = "KUBECONFIG";
-
     /// The Pod and Container list fields that the chart exposes as free-form Helm values.
     private static final List<String> LIST_VALUES = List.of(
             "imagePullSecrets",
@@ -213,7 +211,7 @@ class HelmTest {
 
         // 2. Prepare a temporary KubeConfig for the 'helm' CLI
         // This ensures 'helm' uses the same Kubernetes cluster as the test environment (e.g., provided by DevServices).
-        var kubeConfigPath = createTempKubeConfig();
+        var kubeConfigPath = createTempKubeConfig(kubernetesClient, "kubeconfig-helm-test-");
 
         try {
             // 3. Install the Helm chart using 'helm install'
@@ -574,42 +572,6 @@ class HelmTest {
         var path = Files.createTempFile("values-volumes-helm-test-", ".yaml");
 
         Files.writeString(path, values);
-
-        return path;
-    }
-
-    private Path createTempKubeConfig() throws IOException {
-        var clientConfig = kubernetesClient.getConfiguration();
-
-        var kubeConfig = new ConfigBuilder()
-                .addNewCluster()
-                .withName("dev-cluster")
-                .withNewCluster()
-                .withServer(clientConfig.getMasterUrl())
-                .withCertificateAuthorityData(clientConfig.getCaCertData())
-                .endCluster()
-                .endCluster()
-                .addNewUser()
-                .withName("dev-user")
-                .withNewUser()
-                .withClientCertificateData(clientConfig.getClientCertData())
-                .withClientKeyData(clientConfig.getClientKeyData())
-                .endUser()
-                .endUser()
-                .addNewContext()
-                .withName("dev-context")
-                .withNewContext()
-                .withCluster("dev-cluster")
-                .withUser("dev-user")
-                .withNamespace(clientConfig.getNamespace())
-                .endContext()
-                .endContext()
-                .withCurrentContext("dev-context")
-                .build();
-
-        var path = Files.createTempFile("kubeconfig-helm-test-", ".yaml");
-
-        Files.writeString(path, Serialization.asYaml(kubeConfig));
 
         return path;
     }
