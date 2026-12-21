@@ -32,6 +32,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -74,6 +75,7 @@ class GarageHelmChartTest {
     private static final String ADMIN_SERVICE_NAME = RELEASE_NAME + "-admin";
     private static final int ADMIN_PORT = 3903;
     private static final String BUCKET_NAME = "official-chart-bucket";
+    private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
 
     private static final String RPC_SECRET = "5c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5";
     private static final String ADMIN_TOKEN = "garage-helm-chart-test-admin-token";
@@ -143,41 +145,60 @@ class GarageHelmChartTest {
     }
 
     @AfterAll
-    void uninstallGarage() throws IOException {
+    void uninstallGarage() throws Exception {
         // Every step runs even when an earlier one fails: the Dev Services cluster is shared with the other tests.
-        try {
-            // Before Garage is gone: the finalizers of the resources call its Admin API.
-            TestUtil.resetEnvironment(kubernetesClient);
-        } finally {
-            try {
-                if (garageAdminApi instanceof Closeable closeable) {
-                    closeable.close();
-                }
-            } finally {
-                try {
+        var steps = List.<TeardownStep>of(
+                // Before Garage is gone: the finalizers of the resources call its Admin API.
+                () -> TestUtil.resetEnvironment(kubernetesClient),
+                () -> {
+                    if (garageAdminApi instanceof Closeable closeable) {
+                        closeable.close();
+                    }
+                },
+                () -> {
                     if (adminPortForward != null) {
                         adminPortForward.close();
                     }
-                } finally {
-                    try {
-                        if (kubeConfigPath != null && helmHomePath != null) {
-                            helm("uninstall", RELEASE_NAME, "--namespace", NAMESPACE, "--ignore-not-found");
-                        }
-                    } finally {
-                        try {
-                            if (kubeConfigPath != null) {
-                                Files.deleteIfExists(kubeConfigPath);
-                            }
-                            if (helmHomePath != null) {
-                                deleteRecursively(helmHomePath);
-                            }
-                        } finally {
-                            // Also removes the PersistentVolumeClaims, which outlive the release.
-                            kubernetesClient.namespaces().withName(NAMESPACE).delete();
-                        }
+                },
+                () -> {
+                    if (kubeConfigPath != null && helmHomePath != null) {
+                        helm("uninstall", RELEASE_NAME, "--namespace", NAMESPACE, "--ignore-not-found");
                     }
+                },
+                () -> {
+                    if (kubeConfigPath != null) {
+                        Files.deleteIfExists(kubeConfigPath);
+                    }
+                },
+                () -> {
+                    if (helmHomePath != null) {
+                        deleteRecursively(helmHomePath);
+                    }
+                },
+                // Also removes the PersistentVolumeClaims, which outlive the release.
+                () -> kubernetesClient.namespaces().withName(NAMESPACE).delete()
+        );
+
+        // The first failure is the one to report: a later one is often its consequence.
+        Throwable failure = null;
+
+        for (var step : steps) {
+            try {
+                step.run();
+            } catch (Exception | AssertionError e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
                 }
             }
+        }
+
+        if (failure instanceof Exception exception) {
+            throw exception;
+        }
+        if (failure instanceof AssertionError assertionError) {
+            throw assertionError;
         }
     }
 
@@ -269,9 +290,12 @@ class GarageHelmChartTest {
         // when
         // The liveness probe: no token, as the kubelet sends none.
         HttpResponse<Void> response;
-        try (var httpClient = HttpClient.newHttpClient()) {
+        try (var httpClient = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build()) {
             response = httpClient.send(
-                    HttpRequest.newBuilder(URI.create(adminEndpoint() + "/metrics")).GET().build(),
+                    HttpRequest.newBuilder(URI.create(adminEndpoint() + "/metrics"))
+                            .timeout(HTTP_TIMEOUT)
+                            .GET()
+                            .build(),
                     HttpResponse.BodyHandlers.discarding()
             );
         }
@@ -317,6 +341,11 @@ class GarageHelmChartTest {
         assertThat(holder.exitCode)
                 .withFailMessage("helm %s failed with output:%n%s", String.join(" ", arguments), output)
                 .isZero();
+    }
+
+    @FunctionalInterface
+    private interface TeardownStep {
+        void run() throws Exception;
     }
 
     private static void deleteRecursively(Path directory) throws IOException {
