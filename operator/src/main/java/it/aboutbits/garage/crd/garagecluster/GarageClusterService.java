@@ -36,7 +36,7 @@ public class GarageClusterService {
             return LayoutReconcileResult.noNodes(clusterStatus.layoutVersion());
         }
 
-        // Only single-node clusters are assigned a layout: the Helm chart deploys replication_factor=1.
+        // Only single-node clusters are assigned a layout.
         if (nodes.size() > 1) {
             return LayoutReconcileResult.unsupportedTopology(
                     nodes.size(),

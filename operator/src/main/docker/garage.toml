@@ -1,29 +1,43 @@
 # Garage configuration used by the Compose Dev Service that backs the test suite.
 #
-# It mirrors what the AboutBits Garage Helm chart deploys — a single node with a replication
-# factor of 1 and the Admin API enabled — so the operator is exercised against the same shape of
-# cluster it manages in production.
+# It mirrors the garage.toml that the Garage Helm chart renders from docs/examples/garage-values.yaml:
+# a single node with a replication factor of 1 and the Admin API enabled. So the operator is
+# exercised against the same shape of cluster it manages in production. GarageHelmChartTest runs
+# the chart itself.
 #
 # Garage runs without `--single-node`, as the chart does with `garage.singleNode: false`. The node
 # then starts without a layout and serves no S3 traffic until one is assigned, which is exactly the
 # bootstrap situation the GarageCluster reconciler is responsible for.
+#
+# Not from the chart: `rpc_public_addr`, and no `[kubernetes_discovery]`, because there is no
+# Kubernetes API for the container to find its peers through.
 
-metadata_dir = "/var/lib/garage/meta"
-data_dir = "/var/lib/garage/data"
+metadata_dir = "/mnt/meta"
+data_dir = "/mnt/data"
 db_engine = "lmdb"
 
+block_size = "1048576"
+
 replication_factor = 1
+consistency_mode = "consistent"
+
+compression_level = 1
 
 rpc_bind_addr = "[::]:3901"
 rpc_public_addr = "127.0.0.1:3901"
+# The chart's init container writes the RPC secret here from the key `rpcSecret` of a Secret.
 # Test-only credentials. Never reuse these anywhere else.
 rpc_secret = "3e0d0b0a3d4b2a5c6f7e8d9c0b1a2f3e4d5c6b7a8f9e0d1c2b3a4f5e6d7c8b9a"
 
 [s3_api]
 s3_region = "garage"
 api_bind_addr = "[::]:3900"
-root_domain = ".s3.garage"
+root_domain = ".s3.garage.tld"
+
+[s3_web]
+bind_addr = "[::]:3902"
+root_domain = ".web.garage.tld"
+index = "index.html"
 
 [admin]
 api_bind_addr = "[::]:3903"
-admin_token = "test-admin-token"

@@ -2,18 +2,18 @@
 
 AboutBits Garage Operator is a Kubernetes operator that manages S3 object storage declaratively: the cluster layout of a [Garage](https://garagehq.deuxfleurs.fr/) installation, buckets, access keys and the permissions that tie them together, all as Custom Resources.
 
-It is the companion of the [AboutBits Garage Helm chart](https://github.com/aboutbits/helm-garage): the chart runs Garage, the operator sets it up and manages what lives on it.
+It works with any Garage whose Admin API it can reach, and is tested with the [Garage Helm chart](https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/) of the Garage project: the chart runs Garage, the operator sets it up and manages what lives on it.
 
 ## Compatibility
 
 | Component      | Supported Versions                        |
 |----------------|-------------------------------------------|
-| **Garage**     | 2.x (Admin API v2), tested against v2.4.1 |
+| **Garage**     | 2.x (Admin API v2), tested against v2.6.0 |
 | **Kubernetes** | 1.34+                                     |
 
 > **Note:** Kubernetes 1.34+ is required. The tests run against K3s 1.34, and older Kubernetes versions are end-of-life. The Helm chart refuses to install on an older cluster.
 >
-> **Note:** A [`GarageCluster`](docs/garage-cluster.md) needs Garage installed with the chart value `garage.singleNode: false`. With the default `--single-node`, Garage creates its layout itself and does not start again once the operator has applied a newer one. Without a `GarageCluster`, keep the default.
+> **Note:** A [`GarageCluster`](docs/garage-cluster.md) needs a Garage that runs without `--single-node`, the chart value `garage.singleNode: false`. With `--single-node`, Garage creates its layout itself and does not start again once the operator has applied a newer one.
 
 ## Architecture
 
@@ -36,7 +36,7 @@ It is the companion of the [AboutBits Garage Helm chart](https://github.com/abou
 │  └─────────────────────────────┘   └─────────────────────┬──────────────────────┘ │
 │                                                          │                        │
 │                                        ┌─────────────────▼─────────────────┐      │
-│                                        │  Garage (AboutBits Helm chart)    │      │
+│                                        │  Garage (Garage Helm chart)       │      │
 │                                        │  Admin API :3903 · S3 API :3900   │      │
 │                                        └───────────────────────────────────┘      │
 └───────────────────────────────────────────────────────────────────────────────────┘
@@ -48,11 +48,11 @@ The work is split with the Helm chart like this:
 
 | Concern                                                                                            | Owner                                                                        |
 |----------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
-| StatefulSet, volumes, `garage.toml`, the admin token, Services                                     | [Garage Helm chart](https://github.com/aboutbits/helm-garage)                |
+| StatefulSet, volumes, `garage.toml`, the admin token, Services                                     | [Garage Helm chart](https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/) |
 | Cluster layout — with `garage.singleNode: false`, Garage serves no S3 traffic until one is applied | Operator, through `GarageCluster`                                            |
 | Buckets, access keys, permissions                                                                  | Operator, through `GarageBucket`, `GarageAccessKey` and `GarageBucketAccess` |
 
-The chart's own `bootstrap` option (one bucket and one key on first boot) is a testing convenience. In production, leave it off and declare those as Custom Resources instead.
+The operator does not depend on the chart. It needs the URL of the Admin API and a Secret with the admin token, so a Garage installed in another way works the same.
 
 ## Installation
 
@@ -184,14 +184,24 @@ All resources live in the API group `garage.aboutbits.it`, version `v1`, and are
 
 ### Showcase
 
-The following example sets up a Garage installed with the AboutBits Helm chart and `garage.singleNode: false` as release `acme` in the namespace `acme`, and gives an application read and write access to one bucket. The chart names its Services after the release, so the admin API is `acme-garage:3903` and S3 is `acme-garage:3900`. The chart does not create the admin token: it reads it from an existing Secret, here `acme-garage-admin` with the key `GARAGE_ADMIN_TOKEN`, set as `admin.existingSecret.name` of the chart. A secret manager such as the 1Password operator usually creates that Secret. Without a secret manager, create it by hand:
+The following example installs Garage with the Garage Helm chart as release `acme` in the namespace `acme`, sets it up, and gives an application read and write access to one bucket.
+
+The chart reads the RPC secret from the key `rpcSecret` of an existing Secret. It has no value for the admin token, so the values pass it to Garage as the environment variable `GARAGE_ADMIN_TOKEN` from the same Secret, here `garage-secrets`. A secret manager such as the 1Password operator usually creates that Secret. Without a secret manager, create it by hand:
 
 ```bash
-kubectl --namespace acme create secret generic acme-garage-admin --from-literal=GARAGE_ADMIN_TOKEN="$(openssl rand -base64 32)"
+kubectl --namespace acme create secret generic garage-secrets --from-literal=rpcSecret="$(openssl rand -hex 32)" --from-literal=GARAGE_ADMIN_TOKEN="$(openssl rand -base64 32)"
 ```
 
+Install the chart with the values of [`docs/examples/garage-values.yaml`](docs/examples/garage-values.yaml). They run one node without `--single-node` and put the Admin API on its own Service:
+
+```bash
+helm install acme oci://git.deuxfleurs.fr/deuxfleurs/charts/garage --version 0.10.7 --namespace acme --values docs/examples/garage-values.yaml
+```
+
+The chart names its Services after the release, so the Admin API is `acme-garage-admin:3903` and S3 is `acme-garage:3900`.
+
 ```yaml
-# Assign the cluster layout. With `garage.singleNode: false`, Garage serves no S3 traffic until this is done.
+# Assign the cluster layout. Without `--single-node`, Garage serves no S3 traffic until this is done.
 ---
 apiVersion: garage.aboutbits.it/v1
 kind: GarageCluster
@@ -199,9 +209,9 @@ metadata:
   namespace: acme
   name: acme
 spec:
-  adminEndpoint: http://acme-garage.acme.svc:3903
+  adminEndpoint: http://acme-garage-admin.acme.svc:3903
   adminSecretRef:
-    name: acme-garage-admin
+    name: garage-secrets
     key: GARAGE_ADMIN_TOKEN
   layout:
     zone: default
@@ -216,9 +226,9 @@ metadata:
   namespace: acme
   name: acme
 spec:
-  adminEndpoint: http://acme-garage.acme.svc:3903
+  adminEndpoint: http://acme-garage-admin.acme.svc:3903
   adminSecretRef:
-    name: acme-garage-admin
+    name: garage-secrets
     key: GARAGE_ADMIN_TOKEN
 
 # Create a bucket.
@@ -275,7 +285,7 @@ envFrom:
 env:
   - name: AWS_ENDPOINT_URL_S3
     value: http://acme-garage.acme.svc:3900
-  # `s3_region` in garage.toml; the AboutBits Helm chart uses `garage`.
+  # `s3_region` in garage.toml, the chart value `garage.s3.api.region`. Its default is `garage`.
   - name: AWS_REGION
     value: garage
 ```
@@ -345,7 +355,7 @@ The operator runs as a single replica without leader election. Two instances wou
 
 ## Limitations
 
-- `GarageCluster` assigns layouts for clusters with **one node** only, which is what the AboutBits Helm chart deploys; that is unrelated to the chart's `--single-node` mode, which a `GarageCluster` requires to be off. On a larger cluster it reports `ERROR` instead of guessing zones and capacities.
+- `GarageCluster` assigns layouts for clusters with **one node** only, which is what the values of `docs/examples/garage-values.yaml` deploy; that is unrelated to Garage's `--single-node` mode, which a `GarageCluster` requires to be off. On a larger cluster it reports `ERROR` instead of guessing zones and capacities.
 - No credential rotation trigger, no lifecycle rules and no website configuration yet.
 
 ## Contribute
@@ -358,7 +368,7 @@ To build the project, the following prerequisites must be met:
 
 - Java JDK 25 (provisioned automatically by the Gradle toolchain)
 - [Docker](https://www.docker.com/), for the Quarkus Dev Services
-- The [`helm`](https://helm.sh/) CLI, for the Helm chart test
+- The [`helm`](https://helm.sh/) CLI, for the Helm chart tests
 - Markdown linter [`rumdl`](https://github.com/rvben/rumdl), for `make lint` and the Git pre-commit hook: `brew install rumdl`
 
 ### Setup
@@ -403,7 +413,9 @@ make test
 ./gradlew --console=colored :operator:test
 ```
 
-The tests are `@QuarkusTest` integration tests against real infrastructure provided by Quarkus Dev Services: a K3s cluster with the CRDs applied, and a Garage node started from `operator/src/main/docker/compose-devservices.yml`. The Garage image there is pinned to the version the Helm chart deploys, so the Admin API contract is exercised against the real thing.
+The tests are `@QuarkusTest` integration tests against real infrastructure provided by Quarkus Dev Services: a K3s cluster with the CRDs applied, and a Garage node started from `operator/src/main/docker/compose-devservices.yml`. The Garage image there is pinned to the version that the Garage Helm chart deploys, and its `garage.toml` mirrors the one of the chart, so the Admin API contract is exercised against the real thing.
+
+`GarageHelmChartTest` goes one step further: it installs the Garage Helm chart into the K3s cluster with the values of `docs/examples/garage-values.yaml` and lets the operator set that Garage up. It pulls the chart and the images, so it needs network access.
 
 ## Information
 

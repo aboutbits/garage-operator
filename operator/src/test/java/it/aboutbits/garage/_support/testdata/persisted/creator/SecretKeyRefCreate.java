@@ -17,7 +17,7 @@ import static it.aboutbits.garage.core.KubernetesService.SECRET_TYPE_OPAQUE;
 @Accessors(fluent = true, chain = true)
 @NullMarked
 public class SecretKeyRefCreate extends TestDataCreator<SecretKeyRef> {
-    /// The key the AboutBits Garage Helm chart reads the Admin API token from by default (https://github.com/aboutbits/helm-garage).
+    /// The key of `docs/examples/garage-values.yaml`, named after the environment variable Garage reads the token from.
     private static final String SECRET_DATA_ADMIN_TOKEN_KEY = "GARAGE_ADMIN_TOKEN";
 
     private final KubernetesClient kubernetesClient;

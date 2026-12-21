@@ -11,7 +11,7 @@ import org.jspecify.annotations.NullMarked;
 @Setter
 @NullMarked
 public class GarageClusterSpec {
-    /// The Garage Admin API (port 3903), not the S3 endpoint, e.g. `http://my-release-garage.storage.svc:3903`.
+    /// The Garage Admin API (port 3903), not the S3 endpoint, e.g. `http://my-release-garage-admin.storage.svc:3903`.
     @Required
     @ValidationRule(
             value = "isURL(self) && url(self).getScheme() in ['http', 'https'] && url(self).getHostname() != ''",
@@ -19,7 +19,7 @@ public class GarageClusterSpec {
     )
     private String adminEndpoint = "";
 
-    /// The `Opaque` Secret set as `admin.existingSecret.name` of the chart, whose default key is `GARAGE_ADMIN_TOKEN`.
+    /// The `Opaque` Secret that Garage gets its admin token from, for example as `GARAGE_ADMIN_TOKEN`.
     /// The key has to be spelled out: the CRD schema carries no defaults.
     @Required
     private SecretKeyRef adminSecretRef = new SecretKeyRef();

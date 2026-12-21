@@ -1,14 +1,18 @@
 services:
   garage:
-    # Keep this in sync with the image the AboutBits Garage Helm chart deploys.
-    # https://github.com/aboutbits/helm-garage
-    image: dxflrs/garage:v2.4.1
+    # Keep this in sync with the appVersion of the Garage Helm chart in docs/examples/garage-values.yaml.
+    # https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/
+    image: dxflrs/garage:v2.6.0
     # The chart's command with `garage.singleNode: false`, the mode a GarageCluster requires.
     command: ["/garage", "server"]
+    environment:
+      # The chart has no value for the admin token: it is passed through `environment`, as here.
+      # Test-only credentials. Never reuse these anywhere else.
+      GARAGE_ADMIN_TOKEN: test-admin-token
     volumes:
       - ./garage.toml:/etc/garage.toml:ro
     tmpfs:
-      - /var/lib/garage:rw,async,noatime
+      - /mnt:rw,async,noatime
     ports:
       # S3 API
       - "3900"

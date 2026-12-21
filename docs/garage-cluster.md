@@ -4,11 +4,11 @@ A `GarageCluster` bootstraps and converges the **cluster layout** of a Garage in
 
 A Garage node started without `--single-node` knows about itself but has no role in any layout, and in that state it **serves no S3 traffic at all** — every request fails until a layout is assigned and applied. The `GarageCluster` assigns that layout.
 
-## Requirement: `garage.singleNode: false`
+## Requirement: no `--single-node`
 
-By default the [AboutBits Garage Helm chart](https://github.com/aboutbits/helm-garage) starts Garage with `--single-node`. Garage then creates the layout itself, and refuses to start once the layout version is higher than 1. A `GarageCluster` applies a new layout version as soon as its spec differs from the role of the node, so with `--single-node` the next restart of the Garage Pod fails for good.
+With `--single-node`, the value `garage.singleNode: true` of the [Garage Helm chart](https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/), Garage creates the layout itself, and refuses to start once the layout version is higher than 1. A `GarageCluster` applies a new layout version as soon as its spec differs from the role of the node, so with `--single-node` the next restart of the Garage Pod fails for good.
 
-Install the chart with `garage.singleNode: false` to manage the layout with a `GarageCluster`. Without a `GarageCluster`, keep the default: Garage creates its own layout, and [`GarageClusterConnection`](garage-cluster-connection.md), `GarageBucket` and `GarageAccessKey` work the same. The chart's `bootstrap` option needs single-node mode, so with `garage.singleNode: false` create the bucket and the key with a `GarageBucket` and a `GarageAccessKey` instead.
+To manage the layout with a `GarageCluster`, keep the chart's default `garage.singleNode: false`, and set `garage.replicationFactor: "1"` and `deployment.replicaCount: 1` for the one node, as in [`examples/garage-values.yaml`](examples/garage-values.yaml). Without a `GarageCluster`, single-node mode is fine: Garage creates its own layout, and [`GarageClusterConnection`](garage-cluster-connection.md), `GarageBucket` and `GarageAccessKey` work the same.
 
 The operator cannot see how Garage was started, so it cannot refuse a `GarageCluster` for a Garage in single-node mode.
 
@@ -20,7 +20,7 @@ Once the layout is applied, a [`GarageClusterConnection`](garage-cluster-connect
 
 ## Scope
 
-This version manages **single-node clusters**, which is what the Helm chart deploys (`replication_factor = 1`, no clustering or node discovery). If the cluster reports more than one node, the operator refuses to touch the layout and reports `ERROR` rather than guessing a zone and capacity per node.
+This version manages **single-node clusters**, which is what the values of [`examples/garage-values.yaml`](examples/garage-values.yaml) deploy (`replication_factor = 1`, one replica). If the cluster reports more than one node, the operator refuses to touch the layout and reports `ERROR` rather than guessing a zone and capacity per node.
 
 Garage keeps one layout per cluster, with a role per node. `spec.layout` is the role that a storage node gets, so on a single node it is the whole layout. On a cluster of identical nodes in one zone, the same role would apply to every node. What only a larger cluster needs, such as a different zone or capacity per node, gateway nodes without capacity, or the zone redundancy of the layout, would be optional additions, and existing `GarageCluster`s would stay valid.
 
@@ -37,9 +37,9 @@ metadata:
   namespace: acme
   name: acme
 spec:
-  adminEndpoint: http://acme-garage.acme.svc:3903
+  adminEndpoint: http://acme-garage-admin.acme.svc:3903
   adminSecretRef:
-    name: acme-garage-admin
+    name: garage-secrets
     key: GARAGE_ADMIN_TOKEN
   layout:
     zone: default
@@ -52,8 +52,8 @@ spec:
 
 | Field            | Type                                                         | Description                                                                                                                                                                                                         | Required | Mutable |
 |------------------|--------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------|
-| `adminEndpoint`  | `string`                                                     | Base URL of the Garage Admin API, port 3903. The chart puts it on the same Service as the S3 API. Keep `service.type: ClusterIP`, because another type also makes the Admin API reachable from outside the cluster. | Yes      | Yes     |
-| `adminSecretRef` | [`SecretKeyRef`](#secretkeyref-adminsecretref)               | Reference to the `Opaque` Secret holding the Admin API bearer token: the Secret set as `admin.existingSecret.name` of the chart. If the chart reads the token from a file, create a Secret with the same token.     | Yes      | Yes     |
+| `adminEndpoint`  | `string`                                                     | Base URL of the Garage Admin API, port 3903. With `service.admin.enabled: true`, the chart puts it on its own `ClusterIP` Service `<fullname>-admin`, apart from the S3 API. | Yes      | Yes     |
+| `adminSecretRef` | [`SecretKeyRef`](#secretkeyref-adminsecretref)               | Reference to the `Opaque` Secret holding the Admin API bearer token: the Secret that the chart value `environment` takes `GARAGE_ADMIN_TOKEN` from. If Garage reads the token from somewhere else, such as a file, create a Secret with the same token.     | Yes      | Yes     |
 | `layout`         | [`GarageClusterLayoutSpec`](#garageclusterlayoutspec-layout) | The role a storage node gets in the cluster layout, see [Scope](#scope).                                                                                                                                            | Yes      | Yes     |
 
 ### SecretKeyRef (`adminSecretRef`)
@@ -62,21 +62,21 @@ spec:
 |-------------|----------|--------------------------------------------------------------------------------------------------------------|----------|
 | `namespace` | `string` | Namespace of the Secret. If not specified, uses the namespace of the `GarageCluster`.                        | No       |
 | `name`      | `string` | Name of the Secret.                                                                                          | Yes      |
-| `key`       | `string` | Key within the Secret: the same as `admin.existingSecret.key` of the chart, by default `GARAGE_ADMIN_TOKEN`. | Yes      |
+| `key`       | `string` | Key within the Secret, for example `GARAGE_ADMIN_TOKEN`: the one that Garage gets its admin token from. | Yes      |
 
 ### GarageClusterLayoutSpec (`layout`)
 
 | Field      | Type            | Description                                                                                                                                                                                               | Required |
 |------------|-----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|
 | `zone`     | `string`        | Zone the node is placed in. With `replication_factor = 1` this is effectively a label.                                                                                                                    | Yes      |
-| `capacity` | `string`        | Storage capacity to advertise, as a Kubernetes quantity such as `20Gi`. Should match the size of the chart's data volume. Garage uses it to weight partition distribution; it is not enforced as a limit. | Yes      |
+| `capacity` | `string`        | Storage capacity to advertise, as a Kubernetes quantity such as `20Gi`. Should match the size of the chart's data volume, `persistence.data.size`. Garage uses it to weight partition distribution; it is not enforced as a limit. | Yes      |
 | `tags`     | `array[string]` | Tags to attach to the node. Informational; order is not significant.                                                                                                                                      | No       |
 
-A change to a `Mutable` field is applied at the next reconcile. After the token changes in the Secret, restart the Garage Pod: Garage reads the token only at startup, see the chart readme. A change to `layout` applies a new layout version. On a single node no data moves. A role that you change by hand with the Garage CLI is reset at the next reconcile, at most 10 minutes later.
+A change to a `Mutable` field is applied at the next reconcile. After the token changes in the Secret, restart the Garage Pod: Garage reads the token only at startup. A change to `layout` applies a new layout version. On a single node no data moves. A role that you change by hand with the Garage CLI is reset at the next reconcile, at most 10 minutes later.
 
 Note that the CRD schema carries no defaults — every required field has to be spelled out in the manifest.
 
-The token needs access to these Admin API endpoints: `GetClusterStatus`, `GetClusterHealth`, `GetClusterLayout`, `UpdateClusterLayout` and `ApplyClusterLayout`. The admin token set as `admin.existingSecret` of the chart has access to all endpoints. A Garage admin token with a smaller scope must list the endpoints that it allows.
+The token needs access to these Admin API endpoints: `GetClusterStatus`, `GetClusterHealth`, `GetClusterLayout`, `UpdateClusterLayout` and `ApplyClusterLayout`. The token that Garage gets as `GARAGE_ADMIN_TOKEN` has access to all endpoints. A Garage admin token with a smaller scope must list the endpoints that it allows.
 
 ## Status
 

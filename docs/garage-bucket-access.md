@@ -94,7 +94,7 @@ If the `GarageClusterConnection` the grant was made on is missing or not `READY`
 
 ## Using the credentials
 
-The `GarageAccessKey`'s Secret holds `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Garage addresses buckets by path, and its region is whatever `s3_region` is set to in `garage.toml` (`garage` in the AboutBits Helm chart). With the AWS SDK for Java v2:
+The `GarageAccessKey`'s Secret holds `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Garage addresses buckets by path, and its region is whatever `s3_region` is set to in `garage.toml` (the value `garage.s3.api.region` of the Garage Helm chart, by default `garage`). With the AWS SDK for Java v2:
 
 ```java
 S3Client.builder()

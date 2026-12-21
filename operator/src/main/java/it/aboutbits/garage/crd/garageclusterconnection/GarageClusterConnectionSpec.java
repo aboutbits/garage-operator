@@ -11,7 +11,7 @@ import org.jspecify.annotations.NullMarked;
 @Setter
 @NullMarked
 public class GarageClusterConnectionSpec {
-    /// The Garage Admin API on port 3903, not the S3 endpoint, e.g. `http://acme-garage.acme.svc:3903`.
+    /// The Garage Admin API on port 3903, not the S3 endpoint, e.g. `http://acme-garage-admin.acme.svc:3903`.
     @Required
     @ValidationRule(
             value = "isURL(self) && url(self).getScheme() in ['http', 'https'] && url(self).getHostname() != ''",
@@ -24,8 +24,7 @@ public class GarageClusterConnectionSpec {
     )
     private String adminEndpoint = "";
 
-    /// The `Opaque` Secret set as `admin.existingSecret.name` of the Garage Helm chart, whose default key is
-    /// `GARAGE_ADMIN_TOKEN`.
+    /// The `Opaque` Secret that Garage gets its admin token from, for example as `GARAGE_ADMIN_TOKEN`.
     @Required
     private SecretKeyRef adminSecretRef = new SecretKeyRef();
 }
