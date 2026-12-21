@@ -76,6 +76,11 @@ class HelmTest {
     /// The arguments of `helm install` and `helm upgrade` for a cluster in which the test-mode operator already applied
     /// the CRDs.
     private static final String[] CRDS_DISABLED = {"--set", "crds.enabled=false"};
+    /// The annotations with which Helm marks a resource as part of a release.
+    private static final List<String> HELM_OWNERSHIP_ANNOTATIONS = List.of(
+            "meta.helm.sh/release-name",
+            "meta.helm.sh/release-namespace"
+    );
     /// The annotations that `HelmKeepCRDPostProcessor` adds to each CRD.
     private static final Map<String, String> CRD_ANNOTATIONS = Map.of(
             "helm.sh/resource-policy", "keep",
@@ -316,9 +321,9 @@ class HelmTest {
                 // 5. Cleanup the created resources using 'helm uninstall'
                 var uninstallResult = runHelm(kubeConfigEnv, "uninstall", releaseName);
 
-                if (uninstallResult.exitCode() != 0) {
-                    log.error("Helm uninstall failed with output:\n{}", uninstallResult.output());
-                }
+                assertThat(uninstallResult.exitCode())
+                        .withFailMessage("Helm uninstall failed with output:%n%s", uninstallResult.output())
+                        .isZero();
             }
         } finally {
             Files.deleteIfExists(kubeConfigPath);
@@ -527,8 +532,9 @@ class HelmTest {
         assumeTrue(helm4 || !serverSideApply, "Helm 3 has no server-side apply");
 
         // given
-        // The test-mode operator applied the CRDs without Helm ownership metadata, as an install of 0.2.0 has them.
-        // Remove the annotations that the CRDs of 0.2.0 lack, and one field, as the CRD of an older version lacks it.
+        // The CRDs of 0.2.0 have no Helm ownership metadata and none of the three annotations. Remove them from the live
+        // CRDs, which an earlier run of this test or the test-mode operator may have added, and remove one field, as the
+        // CRD of an older version lacks it.
         var crdResource = kubernetesClient
                 .apiextensions()
                 .v1()
@@ -547,6 +553,8 @@ class HelmTest {
                         .customResourceDefinitions()
                         .withName(crdFullName)
                         .edit(crd -> {
+                            crd.getMetadata().getLabels().remove("app.kubernetes.io/managed-by");
+                            crd.getMetadata().getAnnotations().keySet().removeAll(HELM_OWNERSHIP_ANNOTATIONS);
                             crd.getMetadata().getAnnotations().keySet().removeAll(CRD_ANNOTATIONS.keySet());
                             return crd;
                         });
@@ -559,9 +567,10 @@ class HelmTest {
 
             // precondition
             assertThat(specProperties(crdResource.get())).doesNotContainKey("quotas");
-            assertThat(crdResource.get().getMetadata().getAnnotations()).doesNotContainKeys(
-                    CRD_ANNOTATIONS.keySet().toArray(String[]::new)
-            );
+            assertThat(crdResource.get().getMetadata().getLabels()).doesNotContainKey("app.kubernetes.io/managed-by");
+            assertThat(crdResource.get().getMetadata().getAnnotations())
+                    .doesNotContainKeys(HELM_OWNERSHIP_ANNOTATIONS.toArray(String[]::new))
+                    .doesNotContainKeys(CRD_ANNOTATIONS.keySet().toArray(String[]::new));
 
             var releaseName = "helm-crd-adoption-test-" + System.nanoTime();
             var image = rootValuesAlias + ".image=garage-operator:test";
