@@ -1,6 +1,6 @@
 services:
   garage:
-    # Keep this in sync with the appVersion of the Garage Helm chart in docs/examples/garage-values.yaml.
+    # Keep this in sync with the appVersion of the Garage Helm chart version in GarageHelmChartTest.CHART_VERSION.
     # https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/
     image: dxflrs/garage:v2.6.0
     # The chart's command with `garage.singleNode: false`, the mode a GarageCluster requires.

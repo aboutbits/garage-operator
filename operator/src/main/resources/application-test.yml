@@ -6,7 +6,7 @@ quarkus:
     devservices:
       files: src/main/docker/compose-devservices.yml
 
-# The admin token the Compose Dev Service's garage.toml is configured with.
+# The admin token that the Compose Dev Service passes to Garage as `GARAGE_ADMIN_TOKEN`.
 garage:
   admin:
     token: test-admin-token

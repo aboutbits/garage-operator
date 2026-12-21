@@ -189,6 +189,7 @@ The following example installs Garage with the Garage Helm chart as release `acm
 The chart reads the RPC secret from the key `rpcSecret` of an existing Secret. It has no value for the admin token, so the values pass it to Garage as the environment variable `GARAGE_ADMIN_TOKEN` from the same Secret, here `garage-secrets`. A secret manager such as the 1Password operator usually creates that Secret. Without a secret manager, create it by hand:
 
 ```bash
+kubectl create namespace acme
 kubectl --namespace acme create secret generic garage-secrets --from-literal=rpcSecret="$(openssl rand -hex 32)" --from-literal=GARAGE_ADMIN_TOKEN="$(openssl rand -base64 32)"
 ```
 
