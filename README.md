@@ -413,7 +413,7 @@ make init
 
 # or
 
-./gradlew --console=colored :operator:quarkusBuild
+./gradlew --console=colored :operator:quarkusBuild :operator:helmChartPackage
 ```
 
 Enable the Git pre-commit hook, which runs the linters and compiles the Java sources before each commit:

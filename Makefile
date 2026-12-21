@@ -4,7 +4,7 @@ init:
 	$(MAKE) install
 
 install:
-	./gradlew --console=colored :operator:quarkusBuild
+	./gradlew --console=colored :operator:quarkusBuild :operator:helmChartPackage
 
 ### EXECUTION
 
