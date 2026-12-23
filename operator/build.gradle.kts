@@ -77,6 +77,12 @@ tasks.withType<Test>().configureEach {
     // (e.g. `aws eks get-token`) then runs that plugin before many requests, which slows every test against the
     // Dev Services cluster. The tests use only the Dev Services cluster, so they must not see that file at all.
     environment("KUBECONFIG", layout.buildDirectory.file("no-kubeconfig").get().asFile.absolutePath)
+
+    // The tests read these files at runtime. Without this, Gradle can skip the tests after a change to only them.
+    inputs.files(
+        rootProject.layout.projectDirectory.file("docs/examples/garage-values.yaml"),
+        layout.projectDirectory.file("src/main/docker/garage.toml")
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 class MockitoArgumentProvider(
