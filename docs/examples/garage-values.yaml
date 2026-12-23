@@ -5,6 +5,9 @@
 #   rpcSecret           the RPC secret, 64 hex characters (`openssl rand -hex 32`)
 #   GARAGE_ADMIN_TOKEN  the Admin API token (`openssl rand -base64 32`)
 #
+# Before the chart, install the CustomResourceDefinition `garagenodes.deuxfleurs.fr` of Garage,
+# see `garage.kubernetesSkipCrd` below and the showcase in the README.
+#
 # GarageHelmChartTest installs the chart with this file, so what it shows is tested.
 
 garage:
@@ -14,6 +17,12 @@ garage:
   replicationFactor: "1"
   # The key within the Secret is fixed to `rpcSecret`.
   existingRpcSecret: garage-secrets
+  # With the defaults of these two, the chart lets the Garage Pod create and patch every
+  # CustomResourceDefinition in the cluster, only to install its own one for the discovery of
+  # other nodes. With these values, Garage gets a Role for `garagenodes` in its own namespace,
+  # and the administrator installs that CustomResourceDefinition before the chart.
+  kubernetesSkipCrd: true
+  noClusterRole: true
 
 deployment:
   replicaCount: 1

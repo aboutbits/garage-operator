@@ -66,6 +66,11 @@ class GarageHelmChartTest {
     /// Keep in sync with this: the Garage image of `src/main/docker/compose-devservices.yml` with its appVersion, and
     /// in the `README.md` the `--version` of the showcase and the Garage version of the compatibility table.
     private static final String CHART_VERSION = "0.10.7";
+    /// The CustomResourceDefinition of the Garage version that the chart installs, as in the showcase of the
+    /// `README.md`. The values file keeps Garage from installing it.
+    private static final String GARAGE_NODE_CRD_URL =
+            "https://git.deuxfleurs.fr/Deuxfleurs/garage/raw/tag/v2.6.0/script/k8s/crd/garagenodes.deuxfleurs.fr.yaml";
+    private static final String GARAGE_NODE_CRD_NAME = "garagenodes.deuxfleurs.fr";
     /// Relative to the `operator` project directory, the working directory of the tests.
     private static final Path VALUES_PATH = Paths.get("..", "docs", "examples", "garage-values.yaml");
 
@@ -127,6 +132,10 @@ class GarageHelmChartTest {
                 )
                 .serverSideApply();
 
+        try (var crd = URI.create(GARAGE_NODE_CRD_URL).toURL().openStream()) {
+            kubernetesClient.load(crd).serverSideApply();
+        }
+
         kubeConfigPath = createTempKubeConfig(kubernetesClient, "kubeconfig-garage-helm-chart-test-");
         helmHomePath = Files.createTempDirectory("helm-home-garage-helm-chart-test-");
 
@@ -187,7 +196,12 @@ class GarageHelmChartTest {
                     await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
                             .pollInterval(Duration.ofMillis(100))
                             .until(() -> kubernetesClient.namespaces().withName(NAMESPACE).get() == null);
-                }
+                },
+                () -> kubernetesClient.apiextensions()
+                        .v1()
+                        .customResourceDefinitions()
+                        .withName(GARAGE_NODE_CRD_NAME)
+                        .delete()
         );
     }
 
@@ -302,6 +316,35 @@ class GarageHelmChartTest {
         assertThat(livenessPort).contains(ADMIN_PORT);
         assertThat(readinessPort).isPresent();
         assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("Garage should announce itself for the discovery without cluster-wide permissions")
+    void garageHelmChart_needsNoClusterWidePermissions() {
+        // given
+        var clusterRoleBindingsOfGarage = kubernetesClient.rbac()
+                .clusterRoleBindings()
+                .list()
+                .getItems()
+                .stream()
+                .filter(binding -> binding.getSubjects() != null && binding.getSubjects()
+                        .stream()
+                        .anyMatch(subject -> Objects.equals(subject.getNamespace(), NAMESPACE))
+                )
+                .toList();
+
+        // then
+        assertThat(clusterRoleBindingsOfGarage).isEmpty();
+
+        // Garage writes a `GarageNode` for itself. So the Role in its namespace is enough, and it found the
+        // CustomResourceDefinition that it did not install.
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(100))
+                .untilAsserted(() -> assertThat(kubernetesClient.genericKubernetesResources("deuxfleurs.fr/v1", "GarageNode")
+                        .inNamespace(NAMESPACE)
+                        .list()
+                        .getItems()
+                ).hasSize(1));
     }
 
     /// The number of the container port that a probe names, by its name or by its number. Empty when the container

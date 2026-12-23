@@ -177,7 +177,13 @@ kubectl create namespace acme
 kubectl --namespace acme create secret generic garage-secrets --from-literal=rpcSecret="$(openssl rand -hex 32)" --from-literal=GARAGE_ADMIN_TOKEN="$(openssl rand -base64 32)"
 ```
 
-Install the chart with the values of [`docs/examples/garage-values.yaml`](docs/examples/garage-values.yaml). They run one node without `--single-node` and put the Admin API on its own Service:
+Install the chart with the values of [`docs/examples/garage-values.yaml`](docs/examples/garage-values.yaml). They run one node without `--single-node` and put the Admin API on its own Service.
+
+With these values, Garage gets no cluster-wide permissions, so install the CustomResourceDefinition that it uses to discover other nodes first. It is cluster-wide: install it once, and take the file of the Garage version that the chart installs:
+
+```bash
+kubectl apply --server-side -f https://git.deuxfleurs.fr/Deuxfleurs/garage/raw/tag/v2.6.0/script/k8s/crd/garagenodes.deuxfleurs.fr.yaml
+```
 
 ```bash
 helm install acme oci://git.deuxfleurs.fr/deuxfleurs/charts/garage --version 0.10.7 --namespace acme --values docs/examples/garage-values.yaml
