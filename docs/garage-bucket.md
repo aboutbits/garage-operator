@@ -74,7 +74,7 @@ Everything else about the bucket — CORS rules, lifecycle rules, website access
 
 ## Adoption
 
-A bucket that already exists on the backend under the same name is adopted, not reported as a conflict. This makes it safe to declare a `GarageBucket` for storage that predates the operator, such as one created by the Helm chart's `bootstrap` option. On adoption, the quotas of the bucket are set to the spec: without `quotas`, existing limits are removed.
+A bucket that already exists on the backend under the same name is adopted, not reported as a conflict. This makes it safe to declare a `GarageBucket` for storage that predates the operator, such as one that Garage created itself at its start with `--single-node --default-bucket`. On adoption, the quotas of the bucket are set to the spec: without `quotas`, existing limits are removed.
 
 The flip side is that the operator does not track whether it created the bucket. Combined with `reclaimPolicy: Delete`, an adopted bucket is deleted along with the CR when it is empty.
 

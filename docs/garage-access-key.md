@@ -87,9 +87,9 @@ A `GarageAccessKey` stays `PENDING` while its `GarageClusterConnection` does not
 
 ## Adoption
 
-A key that already exists on the backend under the same name is adopted rather than duplicated, and its credentials are written into the Secret. This makes it safe to declare a `GarageAccessKey` for a key that predates the operator, including one created by the Helm chart's `bootstrap` option.
+A key that already exists on the backend under the same name is adopted rather than duplicated, and its credentials are written into the Secret. This makes it safe to declare a `GarageAccessKey` for a key that predates the operator, including one that Garage created itself at its start with `--single-node --default-bucket`.
 
-The key that the Helm chart creates with `bootstrap.enabled` is named `default access key`, so use this as `spec.name`. Do not delete that `GarageAccessKey` while `bootstrap.enabled` is `true`: the operator deletes the key, and Garage then does not start. It stops with `was deleted in the cluster, cannot add it back`. Adoption also sets `allowCreateBucket` to the spec, so set it to `true` to keep the right of the chart key to create buckets.
+The key that Garage creates with `--default-bucket` is named `default access key`, so use this as `spec.name`. Do not delete that `GarageAccessKey` while Garage starts with `--default-bucket`: the operator deletes the key, and Garage then does not start. It stops with `was deleted in the cluster, cannot add it back`. Adoption also sets `allowCreateBucket` to the spec, so set it to `true` to keep the right of that key to create buckets.
 
 The name is only used to find the key the first time. Once it is recorded in `status.accessKeyId`, the operator addresses the key by that identifier alone: renaming it on the backend does not detach it, and deleting the resource deletes exactly that key. If the recorded key is deleted on the backend, the operator looks for the name again. It adopts a key of that name or creates a new one, and writes the new credentials into the Secret.
 

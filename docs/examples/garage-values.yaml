@@ -1,0 +1,71 @@
+# Values for the Garage Helm chart (https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/)
+# for one Garage node whose layout a GarageCluster manages.
+#
+# The chart reads both secrets from the Secret `garage-secrets` in the namespace of the release:
+#   rpcSecret           the RPC secret, 64 hex characters (`openssl rand -hex 32`)
+#   GARAGE_ADMIN_TOKEN  the Admin API token (`openssl rand -base64 32`)
+#
+# Before the chart, install the CustomResourceDefinition `garagenodes.deuxfleurs.fr` of Garage,
+# see `garage.kubernetesSkipCrd` below and the showcase in the README.
+#
+# GarageHelmChartTest installs the chart with this file, so what it shows is tested.
+
+garage:
+  # Not `singleNode: true`: Garage then creates the layout itself and refuses to start once
+  # anything else changes it.
+  singleNode: false
+  replicationFactor: "1"
+  # The key within the Secret is fixed to `rpcSecret`.
+  existingRpcSecret: garage-secrets
+  # With the defaults of these two, the chart lets the Garage Pod create and patch every
+  # CustomResourceDefinition in the cluster, only to install its own one for the discovery of
+  # other nodes. With these values, Garage gets a Role for `garagenodes` in its own namespace,
+  # and the administrator installs that CustomResourceDefinition before the chart.
+  kubernetesSkipCrd: true
+  noClusterRole: true
+
+deployment:
+  replicaCount: 1
+
+image:
+  # The default `dxflrs/amd64_garage` runs on amd64 nodes only.
+  repository: dxflrs/garage
+
+service:
+  admin:
+    # The Admin API gets its own Service, `<fullname>-admin`: the `adminEndpoint` of a
+    # GarageCluster and of a GarageClusterConnection.
+    enabled: true
+
+# The chart has no value for the admin token. The key is free: use the same one in `adminSecretRef`.
+environment:
+  - name: GARAGE_ADMIN_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: garage-secrets
+        key: GARAGE_ADMIN_TOKEN
+
+# The chart sets no probes. Not `/health` of the Admin API: it answers 503 until a layout is
+# applied, so a readiness probe on it would keep the Pod out of the Service that the operator
+# applies the layout through.
+# The liveness probe sends no token, so it works only while Garage has no metrics token. With one,
+# use a `tcpSocket` probe on the port `admin` instead.
+livenessProbe:
+  httpGet:
+    path: /metrics
+    port: admin
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  failureThreshold: 6
+readinessProbe:
+  tcpSocket:
+    port: s3-api
+  initialDelaySeconds: 5
+  periodSeconds: 5
+
+persistence:
+  meta:
+    size: 2Gi
+  data:
+    # Keep `layout.capacity` of the GarageCluster equal to this.
+    size: 20Gi

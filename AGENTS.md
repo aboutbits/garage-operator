@@ -26,8 +26,9 @@ This is about the PR's **own** new code. Code the PR merely touches is not green
 
 ## 🎯 Project Intent (The "Why")
 
-The **Garage Operator** manages S3 object storage on Kubernetes declaratively. It is the companion of the
-[AboutBits Garage Helm chart](https://github.com/aboutbits/helm-garage): the chart runs Garage, the operator assigns its
+The **Garage Operator** manages S3 object storage on Kubernetes declaratively. It works with any Garage whose
+Admin API it can reach, and is tested with the [Garage Helm chart](https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/)
+of the Garage project: the chart runs Garage, the operator assigns its
 cluster layout and manages buckets, access keys and their permissions as Custom Resources.
 
 It follows the structure of the sibling [AboutBits PostgreSQL Operator](https://github.com/aboutbits/postgresql-operator).
