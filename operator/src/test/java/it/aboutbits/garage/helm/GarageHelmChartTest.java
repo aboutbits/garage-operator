@@ -1,6 +1,8 @@
 package it.aboutbits.garage.helm;
 
+import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerPort;
+import io.fabric8.kubernetes.api.model.IntOrString;
 import io.fabric8.kubernetes.api.model.NamespaceBuilder;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -38,12 +40,16 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
+import static it.aboutbits.garage._support.testdata.base.TestUtil.AWAIT_SECONDS;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.ENV_VAR_KUBECONFIG;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.awaitPhase;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.createTempKubeConfig;
 import static it.aboutbits.garage.core.KubernetesService.SECRET_TYPE_OPAQUE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 /// Runs the operator against a Garage that the Garage project's own Helm chart installed into the Dev Services
 /// cluster, with the values the docs give an administrator: `docs/examples/garage-values.yaml`.
@@ -145,9 +151,9 @@ class GarageHelmChartTest {
     }
 
     @AfterAll
-    void uninstallGarage() throws Exception {
+    void uninstallGarage() {
         // Every step runs even when an earlier one fails: the Dev Services cluster is shared with the other tests.
-        var steps = List.<TeardownStep>of(
+        assertAll(
                 // Before Garage is gone: the finalizers of the resources call its Admin API.
                 () -> TestUtil.resetEnvironment(kubernetesClient),
                 () -> {
@@ -175,31 +181,16 @@ class GarageHelmChartTest {
                         deleteRecursively(helmHomePath);
                     }
                 },
-                // Also removes the PersistentVolumeClaims, which outlive the release.
-                () -> kubernetesClient.namespaces().withName(NAMESPACE).delete()
-        );
+                () -> {
+                    // Also removes the PersistentVolumeClaims, which outlive the release.
+                    kubernetesClient.namespaces().withName(NAMESPACE).delete();
 
-        // The first failure is the one to report: a later one is often its consequence.
-        Throwable failure = null;
-
-        for (var step : steps) {
-            try {
-                step.run();
-            } catch (Exception | AssertionError e) {
-                if (failure == null) {
-                    failure = e;
-                } else {
-                    failure.addSuppressed(e);
+                    // A rerun on the same cluster cannot create the Secret while the namespace is terminating.
+                    await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                            .pollInterval(Duration.ofMillis(100))
+                            .until(() -> kubernetesClient.namespaces().withName(NAMESPACE).get() == null);
                 }
-            }
-        }
-
-        if (failure instanceof Exception exception) {
-            throw exception;
-        }
-        if (failure instanceof AssertionError assertionError) {
-            throw assertionError;
-        }
+        );
     }
 
     @Test
@@ -267,12 +258,12 @@ class GarageHelmChartTest {
     }
 
     @Test
-    @DisplayName("The probes of the documented values should match what the Garage Helm chart deploys")
-    void garageHelmChart_matchesProbesOfValues() throws IOException, InterruptedException {
+    @DisplayName("The probes of the documented values should work on the Garage that the chart deploys")
+    void garageHelmChart_runsProbesOfValues() throws IOException, InterruptedException {
         // given
         // `helm install --wait` covers only the readiness probe, and the test is over before the liveness probe
-        // would restart the Pod. So check what the probes of `docs/examples/garage-values.yaml` rely on.
-        var containerPortNames = kubernetesClient.apps()
+        // would restart the Pod. So read the probes that `docs/examples/garage-values.yaml` put on the container.
+        var container = kubernetesClient.apps()
                 .statefulSets()
                 .inNamespace(NAMESPACE)
                 .withName(RELEASE_NAME)
@@ -281,18 +272,27 @@ class GarageHelmChartTest {
                 .getTemplate()
                 .getSpec()
                 .getContainers()
-                .getFirst()
-                .getPorts()
-                .stream()
-                .map(ContainerPort::getName)
-                .toList();
+                .getFirst();
+
+        var livenessProbe = container.getLivenessProbe();
+        var readinessProbe = container.getReadinessProbe();
+
+        // precondition: the chart still renders the probes of the values, in the kinds this test knows how to check
+        assertThat(livenessProbe).isNotNull();
+        assertThat(livenessProbe.getHttpGet()).isNotNull();
+        assertThat(readinessProbe).isNotNull();
+        assertThat(readinessProbe.getTcpSocket()).isNotNull();
+
+        var livenessPort = containerPort(container, livenessProbe.getHttpGet().getPort());
+        var readinessPort = containerPort(container, readinessProbe.getTcpSocket().getPort());
 
         // when
-        // The liveness probe: no token, as the kubelet sends none.
+        // The liveness probe: no token, as the kubelet sends none. The port forward goes to the admin port, so the
+        // request stands for the probe only while the probe uses that port.
         HttpResponse<Void> response;
         try (var httpClient = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build()) {
             response = httpClient.send(
-                    HttpRequest.newBuilder(URI.create(adminEndpoint() + "/metrics"))
+                    HttpRequest.newBuilder(URI.create(adminEndpoint() + livenessProbe.getHttpGet().getPath()))
                             .timeout(HTTP_TIMEOUT)
                             .GET()
                             .build(),
@@ -301,8 +301,25 @@ class GarageHelmChartTest {
         }
 
         // then
-        assertThat(containerPortNames).contains("admin", "s3-api");
+        assertThat(livenessPort).contains(ADMIN_PORT);
+        assertThat(readinessPort).isPresent();
         assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    /// The number of the container port that a probe names, by its name or by its number. Empty when the container
+    /// has no such port: the kubelet then cannot run the probe.
+    private static Optional<Integer> containerPort(
+            Container container,
+            IntOrString probePort
+    ) {
+        return container.getPorts()
+                .stream()
+                .filter(port -> probePort.getStrVal() != null
+                        ? probePort.getStrVal().equals(port.getName())
+                        : Objects.equals(probePort.getIntVal(), port.getContainerPort())
+                )
+                .map(ContainerPort::getContainerPort)
+                .findFirst();
     }
 
     private String adminEndpoint() {
@@ -341,11 +358,6 @@ class GarageHelmChartTest {
         assertThat(holder.exitCode)
                 .withFailMessage("helm %s failed with output:%n%s", String.join(" ", arguments), output)
                 .isZero();
-    }
-
-    @FunctionalInterface
-    private interface TeardownStep {
-        void run() throws Exception;
     }
 
     private static void deleteRecursively(Path directory) throws IOException {
