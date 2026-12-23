@@ -128,24 +128,7 @@ The same applies to `JOSDK_WATCH_CURRENT`, which restricts a controller to the n
 
 ## Upgrading
 
-**Helm never upgrades CRDs.** It installs the ones in the chart on the first `helm install` and leaves them alone afterwards, so a new release can bring CRD changes — new fields, new validation rules — that a plain
-`helm upgrade` silently skips. Apply the CRDs of the new release first, then upgrade the chart:
-
-```bash
-# The release you are upgrading to.
-VERSION=0.1.0
-
-for crd in garageclusters garageclusterconnections garagebuckets garageaccesskeys garagebucketaccesses; do
-  kubectl apply --server-side --force-conflicts \
-    -f "https://github.com/aboutbits/garage-operator/releases/download/v${VERSION}/${crd}.garage.aboutbits.it-v1.yml"
-done
-
-helm upgrade garage-operator oci://ghcr.io/aboutbits/helm-charts/garage-operator --version "${VERSION}"
-```
-
-**From 0.2.0 with a namespace list:** up to 0.2.0, the chart bound the roles cluster-wide. Create the ClusterRoleBindings of [Watching selected namespaces](#watching-selected-namespaces) before the upgrade, otherwise the operator loses these permissions.
-
-The operator Deployment uses the `Recreate` strategy, so there is a short gap without an operator during the upgrade. Nothing is lost in that gap: changes made in the meantime are reconciled as soon as the new Pod is up.
+See [UPGRADING.md](UPGRADING.md). It also covers the switch of an existing Garage from the chart `aboutbits/helm-garage` to the Garage Helm chart.
 
 ## Security model
 
