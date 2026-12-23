@@ -39,6 +39,8 @@ environment:
 # The chart sets no probes. Not `/health` of the Admin API: it answers 503 until a layout is
 # applied, so a readiness probe on it would keep the Pod out of the Service that the operator
 # applies the layout through.
+# The liveness probe sends no token, so it works only while Garage has no metrics token. With one,
+# use a `tcpSocket` probe on the port `admin` instead.
 livenessProbe:
   httpGet:
     path: /metrics

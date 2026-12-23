@@ -48,7 +48,8 @@ The work is split with the Helm chart like this:
 
 | Concern                                                                                            | Owner                                                                        |
 |----------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
-| StatefulSet, volumes, `garage.toml`, the admin token, Services                                     | [Garage Helm chart](https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/) |
+| StatefulSet, volumes, `garage.toml`, Services                                                      | [Garage Helm chart](https://garagehq.deuxfleurs.fr/documentation/cookbook/kubernetes/) |
+| The Secret with the RPC secret and the admin token                                                 | The administrator, by hand or with a secret manager                          |
 | Cluster layout — with `garage.singleNode: false`, Garage serves no S3 traffic until one is applied | Operator, through `GarageCluster`                                            |
 | Buckets, access keys, permissions                                                                  | Operator, through `GarageBucket`, `GarageAccessKey` and `GarageBucketAccess` |
 
@@ -199,7 +200,7 @@ Install the chart with the values of [`docs/examples/garage-values.yaml`](docs/e
 helm install acme oci://git.deuxfleurs.fr/deuxfleurs/charts/garage --version 0.10.7 --namespace acme --values docs/examples/garage-values.yaml
 ```
 
-The chart names its Services after the release, so the Admin API is `acme-garage-admin:3903` and S3 is `acme-garage:3900`.
+The chart names its Services after the release, so the Admin API is `acme-garage-admin:3903` and S3 is `acme-garage:3900`. If the release name already contains `garage`, the chart does not add it again: the release `garage` gets `garage-admin:3903` and `garage:3900`.
 
 ```yaml
 # Assign the cluster layout. Without `--single-node`, Garage serves no S3 traffic until this is done.
