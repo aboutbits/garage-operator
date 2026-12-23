@@ -4,6 +4,7 @@ import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerPort;
 import io.fabric8.kubernetes.api.model.IntOrString;
 import io.fabric8.kubernetes.api.model.NamespaceBuilder;
+import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.LocalPortForward;
@@ -75,14 +76,19 @@ class GarageHelmChartTest {
     private static final Path VALUES_PATH = Paths.get("..", "docs", "examples", "garage-values.yaml");
 
     private static final String NAMESPACE = "garage-helm-chart-test";
-    private static final String RELEASE_NAME = "garage";
+    /// The release name of the showcase in the `README.md`, so that the Services have the names that it gives.
+    private static final String RELEASE_NAME = "acme";
+    /// The chart adds `-garage` to a release name that does not contain it.
+    private static final String FULLNAME = RELEASE_NAME + "-garage";
     /// The names that `docs/examples/garage-values.yaml` uses.
     private static final String SECRET_NAME = "garage-secrets";
     private static final String SECRET_KEY_RPC_SECRET = "rpcSecret";
     private static final String SECRET_KEY_ADMIN_TOKEN = "GARAGE_ADMIN_TOKEN";
     /// `<fullname>-admin`, which the chart creates with `service.admin.enabled`.
-    private static final String ADMIN_SERVICE_NAME = RELEASE_NAME + "-admin";
+    private static final String ADMIN_SERVICE_NAME = FULLNAME + "-admin";
     private static final int ADMIN_PORT = 3903;
+    private static final int S3_PORT = 3900;
+    private static final String REQUEST_POD_NAME = "service-requests";
     private static final String BUCKET_NAME = "official-chart-bucket";
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
 
@@ -278,7 +284,7 @@ class GarageHelmChartTest {
         var container = kubernetesClient.apps()
                 .statefulSets()
                 .inNamespace(NAMESPACE)
-                .withName(RELEASE_NAME)
+                .withName(FULLNAME)
                 .get()
                 .getSpec()
                 .getTemplate()
@@ -345,6 +351,72 @@ class GarageHelmChartTest {
                         .list()
                         .getItems()
                 ).hasSize(1));
+    }
+
+    @Test
+    @DisplayName("The Services that the showcase names should answer requests from inside the cluster")
+    void garageHelmChart_answersThroughServices() {
+        // given
+        // The port forward of the other tests goes straight to the Pod, so it also works with a wrong Service port.
+        // The image is the one of the init container of the chart, so the cluster has it already.
+        var image = kubernetesClient.apps()
+                .statefulSets()
+                .inNamespace(NAMESPACE)
+                .withName(FULLNAME)
+                .get()
+                .getSpec()
+                .getTemplate()
+                .getSpec()
+                .getInitContainers()
+                .getFirst()
+                .getImage();
+
+        // Garage answers an S3 request without a signature with an error status. `wget` prints the status line of
+        // either answer, and it prints none when the Service has no such port or no Pod behind it.
+        var script = """
+                wget -q -T 10 -O /dev/null --header "Authorization: Bearer $%s" http://%s:%d/v2/GetClusterHealth \
+                    && echo "admin: ok"
+                wget -S -T 10 -O /dev/null http://%s:%d/ 2>&1 | grep -o "HTTP/1.1 [0-9]*" | head -n 1 | sed "s/^/s3: /"
+                """.formatted(SECRET_KEY_ADMIN_TOKEN, ADMIN_SERVICE_NAME, ADMIN_PORT, FULLNAME, S3_PORT);
+
+        var pod = kubernetesClient.pods()
+                .inNamespace(NAMESPACE)
+                .resource(new PodBuilder()
+                        .withNewMetadata()
+                        .withNamespace(NAMESPACE)
+                        .withName(REQUEST_POD_NAME)
+                        .endMetadata()
+                        .withNewSpec()
+                        .withRestartPolicy("Never")
+                        .addNewContainer()
+                        .withName("requests")
+                        .withImage(image)
+                        .withCommand("sh", "-c", script)
+                        .addNewEnv()
+                        .withName(SECRET_KEY_ADMIN_TOKEN)
+                        .withNewValueFrom()
+                        .withNewSecretKeyRef(SECRET_KEY_ADMIN_TOKEN, SECRET_NAME, false)
+                        .endValueFrom()
+                        .endEnv()
+                        .endContainer()
+                        .endSpec()
+                        .build()
+                );
+
+        // when
+        pod.create();
+
+        await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                .pollInterval(Duration.ofMillis(100))
+                .until(() -> {
+                    var phase = pod.get().getStatus().getPhase();
+                    return Objects.equals(phase, "Succeeded") || Objects.equals(phase, "Failed");
+                });
+
+        // then
+        assertThat(pod.getLog())
+                .contains("admin: ok")
+                .containsPattern("s3: HTTP/1\\.1 [0-9]{3}");
     }
 
     /// The number of the container port that a probe names, by its name or by its number. Empty when the container
