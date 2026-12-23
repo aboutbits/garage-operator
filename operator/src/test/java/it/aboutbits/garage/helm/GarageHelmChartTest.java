@@ -8,7 +8,6 @@ import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.LocalPortForward;
 import io.quarkus.test.junit.QuarkusTest;
-import io.smallrye.common.process.ProcessBuilder;
 import it.aboutbits.garage._support.testdata.base.TestUtil;
 import it.aboutbits.garage._support.testdata.persisted.Given;
 import it.aboutbits.garage.core.CRPhase;
@@ -35,9 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -46,6 +43,7 @@ import static it.aboutbits.garage._support.testdata.base.TestUtil.AWAIT_SECONDS;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.ENV_VAR_KUBECONFIG;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.awaitPhase;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.createTempKubeConfig;
+import static it.aboutbits.garage._support.testdata.base.TestUtil.runHelm;
 import static it.aboutbits.garage.core.KubernetesService.SECRET_TYPE_OPAQUE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -327,37 +325,17 @@ class GarageHelmChartTest {
     }
 
     private void helm(String... arguments) {
-        var command = new ArrayList<String>();
-
-        command.add("helm");
-        command.addAll(List.of(arguments));
-
         var helmHome = Objects.requireNonNull(helmHomePath).toAbsolutePath();
 
-        var holder = new Object() {
-            int exitCode;
-        };
-        var output = new StringBuilder();
-
-        ProcessBuilder.newBuilder(command.getFirst(), command.subList(1, command.size()))
-                .environment(Map.of(
+        runHelm(
+                Map.of(
                         ENV_VAR_KUBECONFIG, Objects.requireNonNull(kubeConfigPath).toAbsolutePath().toString(),
                         "HELM_CACHE_HOME", helmHome.resolve("cache").toString(),
                         "HELM_CONFIG_HOME", helmHome.resolve("config").toString(),
                         "HELM_DATA_HOME", helmHome.resolve("data").toString()
-                ))
-                .exitCodeChecker(ec -> {
-                    holder.exitCode = ec;
-                    return true;
-                })
-                .error().redirect()
-                .output()
-                .consumeLinesWith(65536, line -> output.append(line).append(System.lineSeparator()))
-                .run();
-
-        assertThat(holder.exitCode)
-                .withFailMessage("helm %s failed with output:%n%s", String.join(" ", arguments), output)
-                .isZero();
+                ),
+                arguments
+        );
     }
 
     private static void deleteRecursively(Path directory) throws IOException {

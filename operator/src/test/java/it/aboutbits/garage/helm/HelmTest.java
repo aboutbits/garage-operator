@@ -12,9 +12,7 @@ import io.fabric8.kubernetes.api.model.rbac.RoleBinding;
 import io.fabric8.kubernetes.api.model.rbac.Subject;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.quarkus.test.junit.QuarkusTest;
-import io.smallrye.common.process.ProcessBuilder;
 import it.aboutbits.garage.core.Constants;
-import lombok.extern.slf4j.Slf4j;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.DisplayName;
@@ -37,11 +35,11 @@ import java.util.Objects;
 
 import static it.aboutbits.garage._support.testdata.base.TestUtil.ENV_VAR_KUBECONFIG;
 import static it.aboutbits.garage._support.testdata.base.TestUtil.createTempKubeConfig;
+import static it.aboutbits.garage._support.testdata.base.TestUtil.runHelm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 /// See https://github.com/quarkiverse/quarkus-operator-sdk/blob/7.7.4/samples/exposedapp/src/test/java/io/halkyon/HelmDeploymentE2EIT.java
-@Slf4j
 @QuarkusTest
 @NullMarked
 class HelmTest {
@@ -217,39 +215,18 @@ class HelmTest {
             // 3. Install the Helm chart using 'helm install'
             var releaseName = "helm-install-test-" + System.nanoTime();
 
-            var holder = new Object() {
-                int exitCode;
-            };
-            var installOutput = new StringBuilder();
-
             // The test-mode operator already applied the CRDs with the field manager `fabric8-kubernetes-client`.
             // Helm 4 installs CRDs with server-side apply, which conflicts with that field manager on `.spec.versions`.
             // Helm 3 skipped a CRD that already existed, so `--skip-crds` keeps that behavior on both versions.
-            ProcessBuilder.newBuilder(
-                            "helm",
-                            "install", releaseName, chartPath.toAbsolutePath().toString(),
-                            "--skip-crds",
-                            "--set", rootValuesAlias + ".image=garage-operator:test"
-                    ).environment(Map.of(
-                            ENV_VAR_KUBECONFIG,
-                            kubeConfigPath.toAbsolutePath().toString()
-                    ))
-                    .exitCodeChecker(ec -> {
-                        holder.exitCode = ec;
-                        return true;
-                    })
-                    .error().redirect()
-                    .output()
-                    .consumeLinesWith(65536, line -> installOutput.append(line).append(System.lineSeparator()))
-                    .run();
-
-            int installExitCode = holder.exitCode;
-            assertThat(installExitCode)
-                    .withFailMessage("Helm install failed with output:\n" + installOutput)
-                    .isZero();
+            var installOutput = runHelm(
+                    Map.of(ENV_VAR_KUBECONFIG, kubeConfigPath.toAbsolutePath().toString()),
+                    "install", releaseName, chartPath.toAbsolutePath().toString(),
+                    "--skip-crds",
+                    "--set", rootValuesAlias + ".image=garage-operator:test"
+            );
 
             // The chart's own `NOTES.txt` replaces the generic one of quarkus-helm.
-            assertThat(installOutput.toString()).contains("The AboutBits Garage Operator");
+            assertThat(installOutput).contains("The AboutBits Garage Operator");
 
             try {
                 // 4. Verify that the deployment is created in Kubernetes
@@ -297,18 +274,10 @@ class HelmTest {
                 });
             } finally {
                 // 5. Cleanup the created resources using 'helm uninstall'
-                ProcessBuilder.newBuilder(
-                                "helm",
-                                "uninstall", releaseName
-                        ).environment(Map.of(
-                                ENV_VAR_KUBECONFIG,
-                                kubeConfigPath.toAbsolutePath().toString()
-                        ))
-                        .error().consumeLinesWith(
-                                8192,
-                                log::error
-                        )
-                        .run();
+                runHelm(
+                        Map.of(ENV_VAR_KUBECONFIG, kubeConfigPath.toAbsolutePath().toString()),
+                        "uninstall", releaseName
+                );
             }
         } finally {
             Files.deleteIfExists(kubeConfigPath);
@@ -493,27 +462,10 @@ class HelmTest {
         ));
         command.addAll(List.of(args));
 
-        var holder = new Object() {
-            int exitCode;
-        };
-        var renderedOutput = new StringBuilder();
-
-        ProcessBuilder.newBuilder("helm", command)
-                .exitCodeChecker(ec -> {
-                    holder.exitCode = ec;
-                    return true;
-                })
-                .error().consumeLinesWith(8192, log::error)
-                .output()
-                .consumeLinesWith(65536, line -> renderedOutput.append(line).append(System.lineSeparator()))
-                .run();
-
-        assertThat(holder.exitCode)
-                .withFailMessage("Helm template failed, see the logged error output")
-                .isZero();
+        var renderedOutput = runHelm(Map.of(), command.toArray(String[]::new));
 
         return kubernetesClient.load(new ByteArrayInputStream(
-                        renderedOutput.toString().getBytes(StandardCharsets.UTF_8)
+                        renderedOutput.getBytes(StandardCharsets.UTF_8)
                 ))
                 .items();
     }

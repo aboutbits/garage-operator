@@ -5,6 +5,7 @@ import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.client.CustomResource;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.utils.Serialization;
+import io.smallrye.common.process.ProcessBuilder;
 import it.aboutbits.garage.core.CRPhase;
 import it.aboutbits.garage.core.CRStatus;
 import it.aboutbits.garage.crd.garageaccesskey.GarageAccessKey;
@@ -18,8 +19,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 @NullMarked
@@ -110,6 +113,46 @@ public final class TestUtil {
         Files.writeString(path, Serialization.asYaml(kubeConfig));
 
         return path;
+    }
+
+    /// Runs `helm` with the given arguments and fails when it does not exit with 0. Returns the standard output
+    /// only, so that a warning on the error output does not end up in a rendered manifest.
+    public static String runHelm(
+            Map<String, String> environment,
+            String... arguments
+    ) {
+        var holder = new Object() {
+            int exitCode;
+        };
+        var output = new StringBuilder();
+        var errorOutput = new StringBuilder();
+
+        var builder = ProcessBuilder.newBuilder("helm", arguments);
+        if (!environment.isEmpty()) {
+            builder.environment(environment);
+        }
+
+        builder.exitCodeChecker(ec -> {
+                    holder.exitCode = ec;
+                    return true;
+                })
+                .error()
+                .consumeLinesWith(8192, line -> errorOutput.append(line).append(System.lineSeparator()))
+                .output()
+                .consumeLinesWith(65536, line -> output.append(line).append(System.lineSeparator()))
+                .run();
+
+        assertThat(holder.exitCode)
+                .withFailMessage(
+                        "helm %s failed with exit code %d:%n%s%n%s",
+                        String.join(" ", arguments),
+                        holder.exitCode,
+                        errorOutput,
+                        output
+                )
+                .isZero();
+
+        return output.toString();
     }
 
     private TestUtil() {
